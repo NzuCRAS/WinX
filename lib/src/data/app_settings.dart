@@ -52,6 +52,9 @@ final class AppSettings {
   // ── Update ──
   final bool autoCheckUpdate;
   final DateTime? lastUpdateCheckAt;
+  final String? lastUpdatedVersion;
+  final String? lastUpdateChangelog;
+  final bool updateChangelogDismissed;
 
   const AppSettings({
     this.version = currentVersion,
@@ -72,6 +75,9 @@ final class AppSettings {
     this.threadLeftMargin,
     this.autoCheckUpdate = true,
     this.lastUpdateCheckAt,
+    this.lastUpdatedVersion,
+    this.lastUpdateChangelog,
+    this.updateChangelogDismissed = false,
   });
 
   AppSettings copyWith({
@@ -93,6 +99,9 @@ final class AppSettings {
     Object? threadLeftMargin = _unset,
     bool? autoCheckUpdate,
     Object? lastUpdateCheckAt = _unset,
+    Object? lastUpdatedVersion = _unset,
+    Object? lastUpdateChangelog = _unset,
+    bool? updateChangelogDismissed,
   }) =>
       AppSettings(
         version: version ?? this.version,
@@ -123,6 +132,14 @@ final class AppSettings {
         lastUpdateCheckAt: identical(lastUpdateCheckAt, _unset)
             ? this.lastUpdateCheckAt
             : lastUpdateCheckAt as DateTime?,
+        lastUpdatedVersion: identical(lastUpdatedVersion, _unset)
+            ? this.lastUpdatedVersion
+            : lastUpdatedVersion as String?,
+        lastUpdateChangelog: identical(lastUpdateChangelog, _unset)
+            ? this.lastUpdateChangelog
+            : lastUpdateChangelog as String?,
+        updateChangelogDismissed:
+            updateChangelogDismissed ?? this.updateChangelogDismissed,
       );
 
   Map<String, dynamic> toJson() => {
@@ -148,6 +165,9 @@ final class AppSettings {
         'threadLeftMargin': threadLeftMargin,
         'autoCheckUpdate': autoCheckUpdate,
         'lastUpdateCheckAt': lastUpdateCheckAt?.millisecondsSinceEpoch,
+        'lastUpdatedVersion': lastUpdatedVersion,
+        'lastUpdateChangelog': lastUpdateChangelog,
+        'updateChangelogDismissed': updateChangelogDismissed,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -186,6 +206,10 @@ final class AppSettings {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(
               (json['lastUpdateCheckAt'] as num).toInt()),
+      lastUpdatedVersion: json['lastUpdatedVersion'] as String?,
+      lastUpdateChangelog: json['lastUpdateChangelog'] as String?,
+      updateChangelogDismissed:
+          json['updateChangelogDismissed'] as bool? ?? false,
     );
   }
 

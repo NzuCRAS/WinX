@@ -197,6 +197,47 @@ final class UpdateService extends ChangeNotifier {
     return false;
   }
 
+  /// Returns true if [a] and [b] represent the same semantic version
+  /// (ignoring leading `v`, pre-release suffixes, and trailing `.0` segments).
+  /// Returns false if either string is empty.
+  @visibleForTesting
+  static bool isSameVersion(String a, String b) {
+    final ta = a.trim();
+    final tb = b.trim();
+    if (ta.isEmpty || tb.isEmpty) return false;
+
+    String strip(String s) {
+      final stripped = s.replaceFirst(RegExp(r'^v'), '');
+      final dash = stripped.indexOf('-');
+      return dash >= 0 ? stripped.substring(0, dash) : stripped;
+    }
+
+    final aParts = strip(ta).split('.').map(int.tryParse).toList();
+    final bParts = strip(tb).split('.').map(int.tryParse).toList();
+
+    for (var i = 0; i < aParts.length || i < bParts.length; i++) {
+      final av = i < aParts.length ? (aParts[i] ?? 0) : 0;
+      final bv = i < bParts.length ? (bParts[i] ?? 0) : 0;
+      if (av != bv) return false;
+    }
+    return true;
+  }
+
+  /// Whether the post-update changelog dialog should be shown on startup.
+  ///
+  /// Only shows when an update was pulled via the client, the running version
+  /// matches the recorded target version (guarding against failed rollbacks),
+  /// and the user has not opted out with "此后不再显示".
+  static bool shouldShowUpdateChangelogDialog({
+    required String? recordedVersion,
+    required String currentVersion,
+    required bool dismissed,
+  }) {
+    if (dismissed) return false;
+    if (recordedVersion == null || recordedVersion.trim().isEmpty) return false;
+    return isSameVersion(recordedVersion, currentVersion);
+  }
+
   /// Download the update zip to a temp directory.
   ///
   /// Returns the path to the downloaded zip file.

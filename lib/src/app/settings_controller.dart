@@ -45,6 +45,9 @@ final class SettingsController extends ChangeNotifier {
   double? get threadLeftMargin => _settings.threadLeftMargin;
   bool get autoCheckUpdate => _settings.autoCheckUpdate;
   DateTime? get lastUpdateCheckAt => _settings.lastUpdateCheckAt;
+  String? get lastUpdatedVersion => _settings.lastUpdatedVersion;
+  String? get lastUpdateChangelog => _settings.lastUpdateChangelog;
+  bool get updateChangelogDismissed => _settings.updateChangelogDismissed;
 
   // Legacy aliases so existing widgets don't break immediately.
   double get contentFontSize => _settings.contentFont.fontSize;
@@ -446,6 +449,23 @@ final class SettingsController extends ChangeNotifier {
 
   Future<void> setLastUpdateCheckAt(DateTime value) async {
     _settings = _settings.copyWith(lastUpdateCheckAt: value);
+    await _save();
+  }
+
+  Future<void> recordUpdateChangelog({
+    required String version,
+    required String changelog,
+  }) async {
+    _settings = _settings.copyWith(
+      lastUpdatedVersion: version,
+      lastUpdateChangelog: changelog,
+      updateChangelogDismissed: false,
+    );
+    await _save();
+  }
+
+  Future<void> setUpdateChangelogDismissed(bool value) async {
+    _settings = _settings.copyWith(updateChangelogDismissed: value);
     await _save();
   }
 

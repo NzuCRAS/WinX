@@ -16,6 +16,7 @@ import 'my_posts_page.dart';
 import 'subscription_page.dart';
 import 'user_manage_page.dart';
 import 'settings_shell_page.dart';
+import '../../data/app_version.dart';
 import '../../data/history_store.dart';
 import '../../data/forum_groups.dart';
 import '../../data/local_prefs.dart';
@@ -27,6 +28,7 @@ import '../widgets/thread_list_item.dart';
 import '../widgets/smooth_scroll.dart';
 import '../widgets/composer_panel.dart';
 import '../widgets/resizable_divider.dart';
+import '../widgets/update_changelog_dialog.dart';
 
 final _fontTagRe = RegExp(
   r'<font\s+color="([^"]+)">([\s\S]*?)<\/font>',
@@ -63,6 +65,7 @@ final class _HomePageState extends State<HomePage> {
       SmoothScrollController();
 
   bool _announcementChecked = false;
+  bool _updateChangelogChecked = false;
 
   // Random cover (homepage hero)
   Uri? _randomCoverUrl;
@@ -90,7 +93,7 @@ final class _HomePageState extends State<HomePage> {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadForumList());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowAnnouncementOnce());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupDialogs());
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshRandomCover());
 
     // Load saved sidebar width from settings.
@@ -1138,6 +1141,34 @@ final class _HomePageState extends State<HomePage> {
         builder: (context) => const ThreadPage(mainPostId: 50000001),
       ),
     );
+  }
+
+  Future<void> _runStartupDialogs() async {
+    await _maybeShowUpdateChangelogOnce();
+    await _maybeShowAnnouncementOnce();
+  }
+
+  Future<void> _maybeShowUpdateChangelogOnce() async {
+    if (_updateChangelogChecked) return;
+    _updateChangelogChecked = true;
+    if (!mounted) return;
+
+    final settings = context.read<SettingsController>();
+    final shouldShow = UpdateService.shouldShowUpdateChangelogDialog(
+      recordedVersion: settings.lastUpdatedVersion,
+      currentVersion: appVersionDisplay,
+      dismissed: settings.updateChangelogDismissed,
+    );
+    if (!shouldShow) return;
+
+    final dontShowAgain = await showUpdateChangelogDialog(
+      context,
+      version: settings.lastUpdatedVersion!,
+      changelog: settings.lastUpdateChangelog,
+    );
+    if (dontShowAgain) {
+      await settings.setUpdateChangelogDismissed(true);
+    }
   }
 
   Future<void> _maybeShowAnnouncementOnce() async {

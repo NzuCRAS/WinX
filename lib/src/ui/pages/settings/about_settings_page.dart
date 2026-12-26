@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../widgets/smooth_scroll.dart';
+import '../../widgets/update_changelog_dialog.dart';
 
 import '../../../app/settings_controller.dart';
 import '../../../data/app_version.dart';
@@ -69,6 +70,12 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
           title: const Text('当前版本'),
           subtitle: Text(appVersionDisplay),
         ),
+        if (settings.lastUpdatedVersion != null &&
+            settings.lastUpdatedVersion!.trim().isNotEmpty)
+          UpdateChangelogCard(
+            version: settings.lastUpdatedVersion!,
+            changelog: settings.lastUpdateChangelog,
+          ),
         const SizedBox(height: 32),
         Center(
           child: OutlinedButton.icon(
@@ -200,6 +207,7 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
 
   Future<void> _handleInstallUpdate(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final settings = context.read<SettingsController>();
     final info = _pendingUpdate;
     if (info == null) return;
     final zipPath = await _updateService.downloadUpdate(info);
@@ -231,6 +239,10 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
       ),
     );
     if (confirm == true) {
+      await settings.recordUpdateChangelog(
+        version: info.versionTag,
+        changelog: info.changelog,
+      );
       await _updateService.installUpdate(zipPath, info.versionTag);
     }
   }
