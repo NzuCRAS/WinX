@@ -1,25 +1,132 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
-/// A [ScrollPosition] that replaces instantaneous wheel scrolls with
-/// smooth animations.
+/// Frame-rate independent smooth mouse-wheel scroll activity.
 ///
-/// When the framework handles a mouse-wheel event it calls [pointerScroll]
-/// which normally snaps directly to the target. We override it to use
-/// [animateTo] so the wheel feels fluid instead of jerky.
+/// Accumulates consecutive wheel deltas onto a continuous target offset and
+/// eases toward it via exponential decay (`1 - exp(-lambda * dt)`). Never
+/// restarts or drops momentum on rapid wheel events, while snapping direction
+/// cleanly when the user reverses scroll direction.
+final class _SmoothWheelScrollActivity extends ScrollActivity {
+  static const double _lambda = 16.0;
+  static const double _minDt = 1.0 / 240.0;
+  static const double _maxDt = 0.05;
+  static const double _epsilon = 0.5;
+
+  final SmoothScrollPosition _position;
+  late final Ticker _ticker;
+
+  double _targetPixels;
+  double _velocity = 0.0;
+  Duration _lastElapsed = Duration.zero;
+  bool _disposed = false;
+
+  _SmoothWheelScrollActivity(
+    this._position, {
+    required double initialTarget,
+    required TickerProvider vsync,
+  })  : _targetPixels = initialTarget,
+        super(_position) {
+    _ticker = vsync.createTicker(_tick);
+    _ticker.start();
+  }
+
+  /// Adds a new mouse-wheel delta to the running target without resetting
+  /// momentum. Reversing direction pivots cleanly from the current position.
+  void addDelta(double delta) {
+    if (_disposed || delta == 0.0) return;
+    if (!_position.hasPixels || !_position.hasContentDimensions) return;
+
+    final current = _position.pixels;
+    final remaining = _targetPixels - current;
+    final base = (remaining != 0.0 && remaining.sign != delta.sign)
+        ? current
+        : _targetPixels;
+
+    _targetPixels = (base + delta).clamp(
+      _position.minScrollExtent,
+      _position.maxScrollExtent,
+    );
+  }
+
+  void _tick(Duration elapsed) {
+    if (_disposed) return;
+    if (!_position.hasPixels || !_position.hasContentDimensions) {
+      delegate.goIdle();
+      return;
+    }
+
+    final rawDt = (elapsed - _lastElapsed).inMicroseconds / 1e6;
+    _lastElapsed = elapsed;
+    final dt = rawDt <= 0.0 ? (1.0 / 60.0) : rawDt.clamp(_minDt, _maxDt);
+
+    final current = _position.pixels;
+    final remaining = _targetPixels - current;
+
+    if (remaining.abs() <= _epsilon) {
+      _velocity = 0.0;
+      delegate.setPixels(_targetPixels);
+      delegate.goIdle();
+      return;
+    }
+
+    final factor = 1.0 - math.exp(-_lambda * dt);
+    var next = current + remaining * factor;
+    if ((_targetPixels - next).abs() <= _epsilon) {
+      next = _targetPixels;
+    }
+
+    _velocity = (next - current) / dt;
+    final overscroll = delegate.setPixels(next);
+
+    if (_disposed) return;
+    if (overscroll != 0.0 || (_targetPixels - _position.pixels).abs() <= _epsilon) {
+      _velocity = 0.0;
+      delegate.goIdle();
+    }
+  }
+
+  @override
+  void applyNewDimensions() {
+    if (_position.hasContentDimensions) {
+      _targetPixels = _targetPixels.clamp(
+        _position.minScrollExtent,
+        _position.maxScrollExtent,
+      );
+    }
+  }
+
+  @override
+  bool get shouldIgnorePointer => false;
+
+  @override
+  bool get isScrolling => true;
+
+  @override
+  double get velocity => _velocity;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _ticker.dispose();
+    super.dispose();
+  }
+}
+
+/// A [ScrollPosition] that replaces instantaneous wheel snaps with a smooth,
+/// continuous target-accumulating exponential decay animation.
 class SmoothScrollPosition extends ScrollPositionWithSingleContext {
-  Timer? _debounce;
-  double _pendingDelta = 0;
   bool _smoothEnabled = true;
 
   bool get smoothEnabled => _smoothEnabled;
   set smoothEnabled(bool value) {
     _smoothEnabled = value;
-    if (!value) {
-      _debounce?.cancel();
-      _pendingDelta = 0;
+    if (!value && activity is _SmoothWheelScrollActivity) {
+      goIdle();
     }
   }
 
@@ -35,53 +142,35 @@ class SmoothScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void pointerScroll(double delta) {
-    if (!_smoothEnabled) return;
-    _debounce?.cancel();
-    _pendingDelta += delta;
+    if (!_smoothEnabled || !hasPixels || !hasContentDimensions) return;
+    if (delta == 0.0) return;
 
-    // Batch rapid wheel events into a single animated scroll.
-    _debounce = Timer(const Duration(milliseconds: 16), () {
-      if (!_smoothEnabled) {
-        _pendingDelta = 0;
-        return;
-      }
-      if (!hasPixels || !hasContentDimensions) return;
+    updateUserScrollDirection(
+      -delta > 0.0 ? ScrollDirection.forward : ScrollDirection.reverse,
+    );
 
-      final totalDelta = _pendingDelta;
-      _pendingDelta = 0;
+    final currentActivity = activity;
+    if (currentActivity is _SmoothWheelScrollActivity) {
+      currentActivity.addDelta(delta);
+      return;
+    }
 
-      final target =
-          (pixels + totalDelta).clamp(minScrollExtent, maxScrollExtent);
-      final distance = (target - pixels).abs();
-      if (distance < 0.5) return;
+    final initialTarget =
+        (pixels + delta).clamp(minScrollExtent, maxScrollExtent);
+    if (initialTarget == pixels) return;
 
-      final ms = (distance * 0.6).clamp(80, 400).round();
-
-      goIdle();
-      beginActivity(
-        DrivenScrollActivity(
-          this,
-          from: pixels,
-          to: target,
-          duration: Duration(milliseconds: ms),
-          curve: Curves.easeOutCubic,
-          vsync: context.vsync,
-        ),
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
+    beginActivity(
+      _SmoothWheelScrollActivity(
+        this,
+        initialTarget: initialTarget,
+        vsync: context.vsync,
+      ),
+    );
   }
 }
 
 /// A [ScrollController] that creates [SmoothScrollPosition] instead of the
 /// default [ScrollPositionWithSingleContext].
-///
-/// Drop-in replacement for [ScrollController]; no other code changes needed.
 class SmoothScrollController extends ScrollController {
   bool _smoothEnabled = true;
 
@@ -119,93 +208,216 @@ class SmoothScrollController extends ScrollController {
   }
 }
 
-/// Wrapper that intercepts pointer-scroll events for a scrollable widget
-/// (e.g. [ListView]) and replaces the native snap-to-target behaviour with
-/// a short ease-out animation.
-///
-/// The [controller] should be the same [ScrollController] attached to the
-/// inner scrollable (e.g. a [SmoothScrollController]).
-class SmoothWheelInterceptor extends StatefulWidget {
-  final Widget child;
-  final ScrollController controller;
+enum _SmoothListMode { children, builder, separated }
 
-  /// Multiplier applied to the raw wheel delta.
-  /// Increase this if a single wheel notch scrolls too little.
-  final double scrollScale;
+/// Zero-rebuild drop-in replacement for `ListView` with smooth desktop
+/// mouse-wheel scrolling powered by [SmoothScrollController].
+class SmoothListView extends StatefulWidget {
+  final _SmoothListMode _mode;
+  final List<Widget>? children;
+  final NullableIndexedWidgetBuilder? itemBuilder;
+  final IndexedWidgetBuilder? separatorBuilder;
+  final int? itemCount;
 
-  const SmoothWheelInterceptor({
+  final Axis scrollDirection;
+  final bool reverse;
+  final SmoothScrollController? controller;
+  final bool? primary;
+  final ScrollPhysics? physics;
+  final bool shrinkWrap;
+  final EdgeInsetsGeometry? padding;
+  final double? itemExtent;
+  final Widget? prototypeItem;
+  final bool addAutomaticKeepAlives;
+  final bool addRepaintBoundaries;
+  final bool addSemanticIndexes;
+  final double? cacheExtent;
+  final int? semanticChildCount;
+  final DragStartBehavior dragStartBehavior;
+  final ScrollViewKeyboardDismissBehavior keyboardDismissBehavior;
+  final String? restorationId;
+  final Clip clipBehavior;
+
+  const SmoothListView({
     super.key,
-    required this.child,
-    required this.controller,
-    this.scrollScale = 2.5,
-  });
+    required List<Widget> this.children,
+    this.scrollDirection = Axis.vertical,
+    this.reverse = false,
+    this.controller,
+    this.primary,
+    this.physics,
+    this.shrinkWrap = false,
+    this.padding,
+    this.itemExtent,
+    this.prototypeItem,
+    this.addAutomaticKeepAlives = true,
+    this.addRepaintBoundaries = true,
+    this.addSemanticIndexes = true,
+    this.cacheExtent,
+    this.semanticChildCount,
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.restorationId,
+    this.clipBehavior = Clip.hardEdge,
+  })  : _mode = _SmoothListMode.children,
+        itemBuilder = null,
+        separatorBuilder = null,
+        itemCount = null;
+
+  const SmoothListView.builder({
+    super.key,
+    required NullableIndexedWidgetBuilder this.itemBuilder,
+    this.itemCount,
+    this.scrollDirection = Axis.vertical,
+    this.reverse = false,
+    this.controller,
+    this.primary,
+    this.physics,
+    this.shrinkWrap = false,
+    this.padding,
+    this.itemExtent,
+    this.prototypeItem,
+    this.addAutomaticKeepAlives = true,
+    this.addRepaintBoundaries = true,
+    this.addSemanticIndexes = true,
+    this.cacheExtent,
+    this.semanticChildCount,
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.restorationId,
+    this.clipBehavior = Clip.hardEdge,
+  })  : _mode = _SmoothListMode.builder,
+        children = null,
+        separatorBuilder = null;
+
+  const SmoothListView.separated({
+    super.key,
+    required NullableIndexedWidgetBuilder this.itemBuilder,
+    required IndexedWidgetBuilder this.separatorBuilder,
+    required int this.itemCount,
+    this.scrollDirection = Axis.vertical,
+    this.reverse = false,
+    this.controller,
+    this.primary,
+    this.physics,
+    this.shrinkWrap = false,
+    this.padding,
+    this.addAutomaticKeepAlives = true,
+    this.addRepaintBoundaries = true,
+    this.addSemanticIndexes = true,
+    this.cacheExtent,
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.restorationId,
+    this.clipBehavior = Clip.hardEdge,
+  })  : _mode = _SmoothListMode.separated,
+        children = null,
+        itemExtent = null,
+        prototypeItem = null,
+        semanticChildCount = null;
 
   @override
-  State<SmoothWheelInterceptor> createState() => _SmoothWheelInterceptorState();
+  State<SmoothListView> createState() => _SmoothListViewState();
 }
 
-class _SmoothWheelInterceptorState extends State<SmoothWheelInterceptor> {
-  double _pendingDelta = 0;
-  Timer? _debounce;
+class _SmoothListViewState extends State<SmoothListView> {
+  SmoothScrollController? _ownedController;
 
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is PointerScrollEvent) {
-      _debounce?.cancel();
-      _pendingDelta += event.scrollDelta.dy;
+  SmoothScrollController get _effectiveController {
+    if (widget.controller != null) return widget.controller!;
+    return _ownedController ??= SmoothScrollController();
+  }
 
-      // Flush at the end of the current frame so multiple wheel events
-      // that arrive in the same frame are coalesced, but the user never
-      // feels a delay.
-      _debounce = Timer(Duration.zero, () {
-        if (!mounted) return;
-
-        final delta = _pendingDelta * widget.scrollScale;
-        _pendingDelta = 0;
-        if (delta == 0) return;
-
-        final controller = widget.controller;
-        if (!controller.hasClients) return;
-
-        final position = controller.position;
-        final target = (position.pixels + delta).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        );
-        final distance = (target - position.pixels).abs();
-
-        // Always animate — even small movements get a short ease-out so
-        // the scroll feels fluid rather than snapping.  The duration scales
-        // with distance but is capped so large scrolls don't feel sluggish.
-        final ms = (distance * 0.4).clamp(60, 220).round();
-        controller.animateTo(
-          target,
-          duration: Duration(milliseconds: ms),
-          curve: Curves.easeOutCubic,
-        );
-      });
+  @override
+  void didUpdateWidget(covariant SmoothListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != null && _ownedController != null) {
+      _ownedController!.dispose();
+      _ownedController = null;
     }
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _ownedController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerSignal: _onPointerSignal,
-      child: widget.child,
-    );
+    final controller = _effectiveController;
+    final primary = widget.primary ?? false;
+
+    return switch (widget._mode) {
+      _SmoothListMode.children => ListView(
+          scrollDirection: widget.scrollDirection,
+          reverse: widget.reverse,
+          controller: controller,
+          primary: primary,
+          physics: widget.physics,
+          shrinkWrap: widget.shrinkWrap,
+          padding: widget.padding,
+          itemExtent: widget.itemExtent,
+          prototypeItem: widget.prototypeItem,
+          addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
+          addRepaintBoundaries: widget.addRepaintBoundaries,
+          addSemanticIndexes: widget.addSemanticIndexes,
+          cacheExtent: widget.cacheExtent,
+          semanticChildCount: widget.semanticChildCount,
+          dragStartBehavior: widget.dragStartBehavior,
+          keyboardDismissBehavior: widget.keyboardDismissBehavior,
+          restorationId: widget.restorationId,
+          clipBehavior: widget.clipBehavior,
+          children: widget.children!,
+        ),
+      _SmoothListMode.builder => ListView.builder(
+          scrollDirection: widget.scrollDirection,
+          reverse: widget.reverse,
+          controller: controller,
+          primary: primary,
+          physics: widget.physics,
+          shrinkWrap: widget.shrinkWrap,
+          padding: widget.padding,
+          itemExtent: widget.itemExtent,
+          prototypeItem: widget.prototypeItem,
+          itemBuilder: widget.itemBuilder!,
+          itemCount: widget.itemCount,
+          addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
+          addRepaintBoundaries: widget.addRepaintBoundaries,
+          addSemanticIndexes: widget.addSemanticIndexes,
+          cacheExtent: widget.cacheExtent,
+          semanticChildCount: widget.semanticChildCount,
+          dragStartBehavior: widget.dragStartBehavior,
+          keyboardDismissBehavior: widget.keyboardDismissBehavior,
+          restorationId: widget.restorationId,
+          clipBehavior: widget.clipBehavior,
+        ),
+      _SmoothListMode.separated => ListView.separated(
+          scrollDirection: widget.scrollDirection,
+          reverse: widget.reverse,
+          controller: controller,
+          primary: primary,
+          physics: widget.physics,
+          shrinkWrap: widget.shrinkWrap,
+          padding: widget.padding,
+          itemBuilder: widget.itemBuilder!,
+          separatorBuilder: widget.separatorBuilder!,
+          itemCount: widget.itemCount!,
+          addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
+          addRepaintBoundaries: widget.addRepaintBoundaries,
+          addSemanticIndexes: widget.addSemanticIndexes,
+          cacheExtent: widget.cacheExtent,
+          dragStartBehavior: widget.dragStartBehavior,
+          keyboardDismissBehavior: widget.keyboardDismissBehavior,
+          restorationId: widget.restorationId,
+          clipBehavior: widget.clipBehavior,
+        ),
+    };
   }
 }
 
 /// A drop-in replacement for [SingleChildScrollView] that uses
-/// [SmoothScrollController] for buttery wheel scrolling on desktop.
-///
-/// Wraps the child in a [SingleChildScrollView] with a self-managed
-/// [SmoothScrollController] so callers do not need to handle lifecycle.
+/// [SmoothScrollController] for smooth wheel scrolling on desktop.
 class SmoothSingleChildScrollView extends StatefulWidget {
   final Axis scrollDirection;
   final bool reverse;

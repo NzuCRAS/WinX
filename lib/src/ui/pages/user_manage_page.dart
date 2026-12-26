@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../app/cookie_controller.dart';
 import '../../data/cookie_store.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 import 'qr_import_page.dart';
 
 final class UserManagePage extends StatefulWidget {
@@ -14,7 +14,7 @@ final class UserManagePage extends StatefulWidget {
 }
 
 final class _UserManagePageState extends State<UserManagePage> {
-  final _scrollController = ScrollController();
+  final _scrollController = SmoothScrollController();
 
   Future<void> _editCookieSlot(BuildContext context, String slotId) async {
     final cookie = context.read<CookieController>();
@@ -77,7 +77,6 @@ final class _UserManagePageState extends State<UserManagePage> {
     return Scaffold(
       appBar: AppBar(title: const Text('用户管理')),
       body: SmoothListView(
-        duration: const Duration(milliseconds: 350),
         controller: _scrollController,
         padding: const EdgeInsets.all(12),
         children: [

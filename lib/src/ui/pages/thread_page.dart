@@ -17,7 +17,6 @@ import '../../data/subscription_store.dart';
 import '../../data/thread_cursor.dart';
 import '../../data/perf_log.dart';
 import '../../data/xdnmb_repository.dart';
-import '../widgets/animated_list_item.dart';
 import '../widgets/smooth_scroll.dart';
 import '../widgets/composer_panel.dart';
 import '../widgets/post_content.dart';
@@ -121,8 +120,10 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   // Safety timer: force-reveal content if jump takes too long.
   Timer? _jumpTimeout;
 
-  // In-memory cursor cache: updated on every scroll event, persisted every 5s.
+  // In-memory cursor cache: updated on throttled scroll events and on scroll
+  // end, persisted every 5s.
   ThreadMainCursor? _cachedCursor;
+  DateTime? _lastCursorComputeAt;
   Timer? _saveTimer;
 
   // Last successfully persisted cursor — used as a fallback when dispose()
@@ -689,6 +690,22 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     }
   }
 
+  void _updateCachedCursor({bool force = false}) {
+    final now = DateTime.now();
+    if (!force &&
+        _lastCursorComputeAt != null &&
+        now.difference(_lastCursorComputeAt!) <
+            const Duration(milliseconds: 400)) {
+      return;
+    }
+    _lastCursorComputeAt = now;
+    final cursor = _computeCursor();
+    if (cursor != null) {
+      _cachedCursor = cursor;
+      _lastCursor = cursor;
+    }
+  }
+
   void _onScroll() {
     if (!_scrollController.hasClients) return;
 
@@ -705,12 +722,8 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     final show = pos.pixels > 240;
     if (show != _showBackToTop) setState(() => _showBackToTop = show);
 
-    // ---- Update in-memory cursor cache (persisted every 5s by _saveTimer) ----
-    final cursor = _computeCursor();
-    if (cursor != null) {
-      _cachedCursor = cursor;
-      _lastCursor = cursor;
-    }
+    // ---- Throttled in-memory cursor cache update ----
+    _updateCachedCursor();
 
     final settings = context.read<SettingsController>();
     if (!settings.autoLoadOnScroll || _loadingPage) return;
@@ -1626,18 +1639,16 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                                         },
                                       ),
                                       Expanded(
-                                        child: NotificationListener<ScrollNotification>(
-                                          onNotification: (n) {
-                                            if (n is ScrollUpdateNotification ||
-                                                n is UserScrollNotification) {
-                                              _onScroll();
-                                            }
+                                        child: NotificationListener<ScrollEndNotification>(
+                                          onNotification: (_) {
+                                            _updateCachedCursor(force: true);
                                             return false;
                                           },
                                           child: Scrollbar(
                                             controller: _scrollController,
                                             child: ListView.builder(
                                               controller: _scrollController,
+                                              cacheExtent: 800,
                                               itemCount: _posts.length +
                                                   1 +
                                                   (_showTopLoader ? 1 : 0),
@@ -1661,21 +1672,18 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                                                 return Column(
                                                   mainAxisSize: MainAxisSize.min,
                                                   children: [
-                                                    AnimatedListItem(
+                                                    ThreadPostItem(
+                                                      key: _keyForPost(p.id),
+                                                      post: p,
                                                       index: adjustedIndex,
-                                                      child: ThreadPostItem(
-                                                        key: _keyForPost(p.id),
-                                                        post: p,
-                                                        index: adjustedIndex,
-                                                        poUserHash: _poUserHash,
-                                                        flashPostId: _flashingPostId,
-                                                        flashPhase: _flashPhase,
-                                                        onReply: () => _replyToPost(p.id),
-                                                        isSearchMatch: _searchMatches
-                                                            .contains(adjustedIndex),
-                                                        inThreadPostIds: _inThreadPostIds,
-                                                        onRefInThread: _onRefInThread,
-                                                      ),
+                                                      poUserHash: _poUserHash,
+                                                      flashPostId: _flashingPostId,
+                                                      flashPhase: _flashPhase,
+                                                      onReply: () => _replyToPost(p.id),
+                                                      isSearchMatch: _searchMatches
+                                                          .contains(adjustedIndex),
+                                                      inThreadPostIds: _inThreadPostIds,
+                                                      onRefInThread: _onRefInThread,
                                                     ),
                                                     const Divider(height: 1),
                                                   ],

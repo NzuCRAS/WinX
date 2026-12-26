@@ -4,7 +4,7 @@ import 'package:xdnmb_api/xdnmb_api.dart' as api;
 
 import '../../app/app_state.dart';
 import '../../data/subscription_store.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 import '../widgets/thread_list_item.dart';
 import 'thread_page.dart';
 
@@ -27,7 +27,7 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
   int _page = 1;
   bool _hasMore = true;
 
-  final ScrollController _scrollController = ScrollController();
+  final SmoothScrollController _scrollController = SmoothScrollController();
   bool _loadingMore = false;
   final Set<int> _seenIds = <int>{};
 
@@ -415,7 +415,6 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
               onRefresh: _refresh,
               child: _error != null
                   ? SmoothListView(
-                      duration: const Duration(milliseconds: 350),
                       controller: _scrollController,
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
@@ -445,7 +444,6 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                         onPointerUp: (_) => _onItemPointerUp(),
                         onPointerCancel: (_) => _onItemPointerUp(),
                         child: SmoothListView.separated(
-                          duration: const Duration(milliseconds: 350),
                           controller: _scrollController,
                           physics: const AlwaysScrollableScrollPhysics(),
                           itemCount: _items.length + 1,

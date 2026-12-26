@@ -9,7 +9,7 @@ import '../../app/composer_controller.dart';
 import '../../app/settings_controller.dart';
 import '../widgets/cdn_fallback_image.dart';
 import '../widgets/list_preview.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 import '../widgets/thread_list_item.dart';
 import 'thread_page.dart';
 
@@ -28,8 +28,8 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
   ///
   /// Key: mainPostId
   final Map<int, PostHistoryEntry> _threadHeadCache = <int, PostHistoryEntry>{};
-  final _threadScrollController = ScrollController();
-  final _replyScrollController = ScrollController();
+  final _threadScrollController = SmoothScrollController();
+  final _replyScrollController = SmoothScrollController();
 
   Future<void> _confirmRemoveAt(int storeIndex, PostHistoryEntry e) async {
     final where = e.isReply
@@ -225,7 +225,6 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
                 return const Center(child: Text('（空）'));
               }
               return SmoothListView.separated(
-                duration: const Duration(milliseconds: 350),
                 controller: _threadScrollController,
                 itemCount: items.length,
                 separatorBuilder: (context, index) => const Divider(height: 1),
@@ -689,7 +688,6 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
               }
 
               return SmoothListView.separated(
-                duration: const Duration(milliseconds: 350),
                 controller: _replyScrollController,
                 itemCount: replies.length,
                 separatorBuilder: (context, index) =>

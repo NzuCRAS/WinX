@@ -143,6 +143,7 @@ final class ThreadListItem extends StatelessWidget {
           PreviewRichText(
             text: preview,
             maxLines: settings.previewMaxLines,
+            alreadyNormalized: true,
             style: TextStyle(
               fontSize: settings.contentFontSize,
               height: settings.contentLineHeight,

@@ -86,9 +86,6 @@ dependencies:
   # Precise scroll-to-index for reply jump and reading progress anchor
   scrollable_positioned_list: ^0.3.8
 
-  # Smooth mouse wheel scrolling for desktop
-  smooth_list_view: ^2.0.2
-
 dev_dependencies:
   flutter_test:
     sdk: flutter

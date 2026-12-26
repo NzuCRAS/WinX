@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 
 import '../../app/settings_controller.dart';
 import 'font_settings_page.dart';
@@ -83,7 +83,6 @@ final class _SettingsShellPageState extends State<SettingsShellPage> {
                     ),
                   ),
                   child: SmoothListView.builder(
-                    duration: const Duration(milliseconds: 350),
                     itemCount: _destinations.length,
                     itemBuilder: (context, index) {
                       final d = _destinations[index];

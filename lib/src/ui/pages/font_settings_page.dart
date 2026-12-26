@@ -6,7 +6,7 @@ import '../../app/settings_controller.dart';
 import '../../data/font_config.dart';
 import '../../data/system_font_scanner.dart';
 import '../../data/user_font_loader.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 
 final class FontSettingsPage extends StatefulWidget {
   const FontSettingsPage({super.key});
@@ -23,7 +23,7 @@ final class _FontSettingsPageState extends State<FontSettingsPage> {
   bool _scanning = false;
   String _searchQuery = '';
   final _searchCtrl = TextEditingController();
-  final _scrollController = ScrollController();
+  final _scrollController = SmoothScrollController();
 
   @override
   void initState() {
@@ -93,7 +93,6 @@ final class _FontSettingsPageState extends State<FontSettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('字体管理')),
       body: SmoothListView(
-        duration: const Duration(milliseconds: 350),
         controller: _scrollController,
         padding: const EdgeInsets.all(16),
         children: [

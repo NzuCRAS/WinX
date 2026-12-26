@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/history_store.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 import '../widgets/thread_list_item.dart';
 import 'thread_page.dart';
 
@@ -15,7 +15,7 @@ final class HistoryPage extends StatefulWidget {
 final class _HistoryPageState extends State<HistoryPage> {
   final _store = HistoryStore();
   late Future<List<HistoryEntry>> _future;
-  final _scrollController = ScrollController();
+  final _scrollController = SmoothScrollController();
 
   bool _selectionMode = false;
   final ValueNotifier<Set<int>> _selectedIds = ValueNotifier<Set<int>>({});
@@ -239,7 +239,6 @@ final class _HistoryPageState extends State<HistoryPage> {
             onPointerUp: (_) => _onItemPointerUp(),
             onPointerCancel: (_) => _onItemPointerUp(),
             child: SmoothListView.separated(
-              duration: const Duration(milliseconds: 350),
               controller: _scrollController,
               itemCount: items.length,
               separatorBuilder: (context, index) => const Divider(height: 1),

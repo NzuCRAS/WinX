@@ -67,13 +67,14 @@ final class PostContent extends StatefulWidget {
 }
 
 final class _PostContentState extends State<PostContent> {
-  static final _ref = RegExp(r'>>\s*(?:No\.)?\s*(\d{1,10})');
-  // Exclude common trailing punctuation and whitespace from the match.
-  static final _url = RegExp(r'(https?://[^\s"<>(){}\[\]]+)');
   static final _spoiler =
       RegExp(r'\[h\]([\s\S]*?)\[\/h\]', caseSensitive: false);
-  // Advanced dice prefix: bold the digit before [n,m].
-  static final _dicePrefix = RegExp(r'(\d+)\[(\d+),(\d+)\]');
+  // Single combined regex for linear-time leaf tokenization (no substring copies).
+  static final _leafToken = RegExp(
+    r'>>\s*(?:No\.)?\s*(\d{1,10})|(https?://[^\s"<>(){}\[\]]+)|(\d+)\[(\d+),(\d+)\]',
+  );
+  static final _trailingUrlPunct =
+      RegExp(r'''[.,;:!?)\]}'"\s。，、；：！？）】》」』]+$''');
 
   /// Recognizers created during the last build. Disposed before the next build
   /// and in [dispose].
@@ -202,23 +203,29 @@ final class _PostContentState extends State<PostContent> {
     TextStyle? baseStyle,
   }) {
     final spans = <InlineSpan>[];
-    int i = 0;
-    while (i < s.length) {
-      final refMatch = _ref.matchAsPrefix(s, i);
-      final urlMatch = _url.matchAsPrefix(s, i);
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    var cursor = 0;
 
-      if (refMatch != null) {
-        final id = int.tryParse(refMatch.group(1) ?? '');
-        final raw = refMatch.group(0)!;
+    for (final m in _leafToken.allMatches(s)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: s.substring(cursor, m.start), style: baseStyle));
+      }
+
+      final refDigits = m.group(1);
+      final fullUrl = m.group(2);
+      final dicePrefix = m.group(3);
+
+      if (refDigits != null) {
+        final id = int.tryParse(refDigits);
+        final raw = m.group(0)!;
         spans.add(TextSpan(
           text: raw,
           style: (baseStyle ?? const TextStyle()).copyWith(
-            color: Theme.of(context).colorScheme.primary,
+            color: primaryColor,
           ),
           recognizer: _tapRecognizer(() async {
             if (id == null) return;
 
-            // If the referenced post is in the current thread, jump directly.
             final ids = widget.inThreadPostIds;
             final onInThread = widget.onRefInThread;
             if (ids != null && onInThread != null && ids.contains(id)) {
@@ -229,24 +236,14 @@ final class _PostContentState extends State<PostContent> {
             await showReferenceDialog(context, id);
           }),
         ));
-        i = refMatch.end;
-        continue;
-      }
-
-      if (urlMatch != null) {
-        final fullMatch = urlMatch.group(1)!;
-        // Trim trailing punctuation (ASCII + common CJK) so the link doesn't
-        // include commas, periods, quotes, etc.
-        final raw = fullMatch.replaceAll(
-          RegExp(r'''[.,;:!?)\]}'"\s。，、；：！？）】》」』]+$'''),
-          '',
-        );
-        final trailing = fullMatch.substring(raw.length);
+      } else if (fullUrl != null) {
+        final raw = fullUrl.replaceAll(_trailingUrlPunct, '');
+        final trailing = fullUrl.substring(raw.length);
 
         spans.add(TextSpan(
           text: raw,
           style: (baseStyle ?? const TextStyle()).copyWith(
-            color: Theme.of(context).colorScheme.primary,
+            color: primaryColor,
             decoration: TextDecoration.underline,
           ),
           recognizer: _tapRecognizer(() {
@@ -260,36 +257,23 @@ final class _PostContentState extends State<PostContent> {
         if (trailing.isNotEmpty) {
           spans.add(TextSpan(text: trailing, style: baseStyle));
         }
-        i = urlMatch.end;
-        continue;
-      }
-
-      final diceMatch = _dicePrefix.matchAsPrefix(s, i);
-      if (diceMatch != null) {
-        final prefix = diceMatch.group(1)!;
-        final n = diceMatch.group(2)!;
-        final m = diceMatch.group(3)!;
+      } else if (dicePrefix != null) {
+        final n = m.group(4)!;
+        final maxVal = m.group(5)!;
         spans.add(TextSpan(
-          text: prefix,
+          text: dicePrefix,
           style: (baseStyle ?? const TextStyle()).copyWith(
             fontWeight: FontWeight.bold,
           ),
         ));
-        spans.add(TextSpan(text: '[$n,$m]', style: baseStyle));
-        i = diceMatch.end;
-        continue;
+        spans.add(TextSpan(text: '[$n,$maxVal]', style: baseStyle));
       }
 
-      final next = [
-        _ref.firstMatch(s.substring(i)),
-        _url.firstMatch(s.substring(i)),
-        _dicePrefix.firstMatch(s.substring(i)),
-      ].whereType<RegExpMatch>().map((m) => m.start).fold<int?>(
-          null, (min, v) => (min == null || v < min) ? v : min);
+      cursor = m.end;
+    }
 
-      final end = next == null ? s.length : i + next;
-      spans.add(TextSpan(text: s.substring(i, end), style: baseStyle));
-      i = end;
+    if (cursor < s.length) {
+      spans.add(TextSpan(text: s.substring(cursor), style: baseStyle));
     }
     return spans;
   }

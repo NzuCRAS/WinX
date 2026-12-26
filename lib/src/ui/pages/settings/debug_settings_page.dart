@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../../widgets/smooth_scroll.dart';
 
 import '../../../app/settings_controller.dart';
 
@@ -13,7 +13,6 @@ final class DebugSettingsPage extends StatelessWidget {
     final settings = context.watch<SettingsController>();
 
     return SmoothListView(
-      duration: const Duration(milliseconds: 350),
       padding: const EdgeInsets.all(16),
       children: [
         SwitchListTile(

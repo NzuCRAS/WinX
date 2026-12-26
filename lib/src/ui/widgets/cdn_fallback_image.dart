@@ -21,6 +21,8 @@ final class CdnFallbackCachedNetworkImage extends StatefulWidget {
   final double? width;
   final double? height;
   final BoxFit? fit;
+  final int? memCacheWidth;
+  final int? memCacheHeight;
   final PlaceholderWidgetBuilder? placeholder;
   final LoadingErrorWidgetBuilder? errorWidget;
 
@@ -33,6 +35,8 @@ final class CdnFallbackCachedNetworkImage extends StatefulWidget {
     this.width,
     this.height,
     this.fit,
+    this.memCacheWidth,
+    this.memCacheHeight,
     this.placeholder,
     this.errorWidget,
     this.maxFailoverTries = 2,
@@ -143,11 +147,29 @@ final class _CdnFallbackCachedNetworkImageState extends State<CdnFallbackCachedN
       });
     }
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    int? cacheW = widget.memCacheWidth;
+    if (cacheW == null &&
+        widget.width != null &&
+        widget.width!.isFinite &&
+        widget.width! > 0) {
+      cacheW = (widget.width! * dpr).round().clamp(1, 4096);
+    }
+    int? cacheH = widget.memCacheHeight;
+    if (cacheH == null &&
+        widget.height != null &&
+        widget.height!.isFinite &&
+        widget.height! > 0) {
+      cacheH = (widget.height! * dpr).round().clamp(1, 4096);
+    }
+
     return CachedNetworkImage(
       imageUrl: _effectiveUrl,
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
+      memCacheWidth: cacheW,
+      memCacheHeight: cacheH,
       placeholder: widget.placeholder,
       errorWidget: (context, url, error) {
         // Failover first; if exhausted, render caller's error widget.

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../../widgets/smooth_scroll.dart';
 
 import '../../../app/settings_controller.dart';
 
@@ -99,7 +99,6 @@ final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
     final cs = Theme.of(context).colorScheme;
 
     return SmoothListView(
-      duration: const Duration(milliseconds: 350),
       padding: const EdgeInsets.all(16),
       children: [
         Text('快捷键',

@@ -118,6 +118,8 @@ final class ThreadPostImage extends StatelessWidget {
             child: CdnFallbackCachedNetworkImage(
               imageUrl: thumb,
               fit: BoxFit.cover,
+              memCacheHeight:
+                  (180 * MediaQuery.devicePixelRatioOf(context)).round(),
               placeholder: (context, url) => Container(
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,

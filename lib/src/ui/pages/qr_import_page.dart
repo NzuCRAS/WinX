@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../app/cookie_controller.dart';
 import '../../data/qr_cookie.dart';
 import '../../data/qr_image_decoder.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 
 final class QrImportPage extends StatefulWidget {
   const QrImportPage({super.key});
@@ -18,7 +18,7 @@ final class QrImportPage extends StatefulWidget {
 final class _QrImportPageState extends State<QrImportPage> {
   bool _importing = false;
   String? _last;
-  final _scrollController = ScrollController();
+  final _scrollController = SmoothScrollController();
 
   @override
   void dispose() {
@@ -106,7 +106,6 @@ final class _QrImportPageState extends State<QrImportPage> {
       body: Stack(
         children: [
           SmoothListView(
-            duration: const Duration(milliseconds: 350),
             controller: _scrollController,
             padding: const EdgeInsets.all(12),
             children: [

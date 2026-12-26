@@ -22,10 +22,9 @@ import '../../data/local_prefs.dart';
 import '../../data/update_service.dart';
 import '../../data/common_forums_store.dart';
 import '../../data/perf_log.dart';
-import '../widgets/animated_list_item.dart';
 import '../widgets/post_content.dart';
 import '../widgets/thread_list_item.dart';
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../widgets/smooth_scroll.dart';
 import '../widgets/composer_panel.dart';
 import '../widgets/resizable_divider.dart';
 
@@ -59,8 +58,9 @@ final class _HomePageState extends State<HomePage> {
   bool _loadingPage = false;
   bool _hasMore = true;
   final List<api.ForumThread> _threads = [];
-  final ScrollController _scrollController = ScrollController();
-  final ScrollController _sidebarScrollController = ScrollController();
+  final SmoothScrollController _scrollController = SmoothScrollController();
+  final SmoothScrollController _sidebarScrollController =
+      SmoothScrollController();
 
   bool _announcementChecked = false;
 
@@ -856,7 +856,6 @@ final class _HomePageState extends State<HomePage> {
       child: DefaultTextStyle(
         style: baseTextStyle ?? const TextStyle(),
         child: SmoothListView(
-          duration: const Duration(milliseconds: 350),
           controller: _sidebarScrollController,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -1282,7 +1281,6 @@ final class _HomePageState extends State<HomePage> {
     return LayoutBuilder(
       builder: (context, c) {
         return SmoothListView(
-          duration: const Duration(milliseconds: 350),
           padding: const EdgeInsets.all(12),
           children: [
             StartPage(
@@ -1304,42 +1302,42 @@ final class _HomePageState extends State<HomePage> {
 
     return RefreshIndicator(
       onRefresh: _refreshThreads,
-      child: SmoothListView.separated(
-        duration: const Duration(milliseconds: 350),
+      child: Scrollbar(
         controller: _scrollController,
-        itemCount: _threads.length + 1,
-        separatorBuilder: (context, index) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          if (index == _threads.length) {
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: _loadingPage
-                    ? const CircularProgressIndicator()
-                    : Text(_hasMore ? '上拉加载更多' : '没有更多了'),
-              ),
-            );
-          }
-
-          final t = _threads[index];
-          final p = t.mainPost;
-          final trimmedTitle = p.title.trim();
-          final hasVisibleTitle =
-              trimmedTitle.isNotEmpty && trimmedTitle != '无标题';
-
-          String? forumName;
-          if (_selectedIsTimeline && _forumList != null) {
-            final forum = _forumList!.forumList
-                .where((f) => f.id == p.forumId)
-                .firstOrNull;
-            if (forum != null) {
-              forumName = _normalizeForListPreview(forum.showName);
+        child: SmoothListView.separated(
+          controller: _scrollController,
+          cacheExtent: 800,
+          itemCount: _threads.length + 1,
+          separatorBuilder: (context, index) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            if (index == _threads.length) {
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: _loadingPage
+                      ? const CircularProgressIndicator()
+                      : Text(_hasMore ? '上拉加载更多' : '没有更多了'),
+                ),
+              );
             }
-          }
 
-          return AnimatedListItem(
-            index: index,
-            child: ThreadListItem(
+            final t = _threads[index];
+            final p = t.mainPost;
+            final trimmedTitle = p.title.trim();
+            final hasVisibleTitle =
+                trimmedTitle.isNotEmpty && trimmedTitle != '无标题';
+
+            String? forumName;
+            if (_selectedIsTimeline && _forumList != null) {
+              final forum = _forumList!.forumList
+                  .where((f) => f.id == p.forumId)
+                  .firstOrNull;
+              if (forum != null) {
+                forumName = _normalizeForListPreview(forum.showName);
+              }
+            }
+
+            return ThreadListItem(
               thumbUrl: p.thumbImageUrl,
               title: hasVisibleTitle ? trimmedTitle : null,
               content: p.content,
@@ -1365,9 +1363,9 @@ final class _HomePageState extends State<HomePage> {
                   ),
                 );
               },
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'package:smooth_list_view/smooth_list_view.dart';
+import '../../widgets/smooth_scroll.dart';
 
 import '../../../app/settings_controller.dart';
 import '../../../data/app_version.dart';
@@ -42,7 +42,6 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
     final settings = context.watch<SettingsController>();
 
     return SmoothListView(
-      duration: const Duration(milliseconds: 350),
       padding: const EdgeInsets.all(16),
       children: [
         if (Platform.isWindows) ...[

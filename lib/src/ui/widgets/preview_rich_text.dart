@@ -14,12 +14,14 @@ final class PreviewRichText extends StatelessWidget {
   final String text;
   final int maxLines;
   final TextStyle? style;
+  final bool alreadyNormalized;
 
   const PreviewRichText({
     super.key,
     required this.text,
     required this.maxLines,
     this.style,
+    this.alreadyNormalized = false,
   });
 
   static const String _spoilerToken = '[spoiler]';
@@ -27,7 +29,8 @@ final class PreviewRichText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseStyle = style ?? DefaultTextStyle.of(context).style;
-    final normalized = normalizeForListPreview(text);
+    final normalized =
+        alreadyNormalized ? text : normalizeForListPreview(text);
     final showLineBreak = context.select(
       (SettingsController s) => s.showLineBreakIndicator,
     );
