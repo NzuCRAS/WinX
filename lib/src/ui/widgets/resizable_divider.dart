@@ -7,6 +7,7 @@ final class ResizableDivider extends StatefulWidget {
   final double minWidth;
   final double maxWidth;
   final ValueChanged<double> onWidthChanged;
+  final ValueChanged<double>? onWidthChangeEnd;
 
   /// When true, inverts the drag direction so that dragging right
   /// increases width (useful when the divider sits on the right side
@@ -19,6 +20,7 @@ final class ResizableDivider extends StatefulWidget {
     required this.minWidth,
     required this.maxWidth,
     required this.onWidthChanged,
+    this.onWidthChangeEnd,
     this.inverted = false,
   });
 
@@ -62,8 +64,14 @@ final class _ResizableDividerState extends State<ResizableDivider> {
             _currentWidth = widget.width;
           });
         },
-        onHorizontalDragEnd: (_) => setState(() => _dragging = false),
-        onHorizontalDragCancel: () => setState(() => _dragging = false),
+        onHorizontalDragEnd: (_) {
+          setState(() => _dragging = false);
+          widget.onWidthChangeEnd?.call(_currentWidth);
+        },
+        onHorizontalDragCancel: () {
+          setState(() => _dragging = false);
+          widget.onWidthChangeEnd?.call(_currentWidth);
+        },
         onHorizontalDragUpdate: (details) {
           final delta = widget.inverted ? details.delta.dx : -details.delta.dx;
           _currentWidth = (_currentWidth + delta).clamp(

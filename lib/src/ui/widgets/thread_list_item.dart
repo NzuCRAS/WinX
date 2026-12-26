@@ -153,77 +153,81 @@ final class ThreadListItem extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(
-              style: base,
-              children: [
-                if (isSage) ...[
+          Row(
+            children: [
+              Flexible(
+                child: Text.rich(
                   TextSpan(
-                    text: 'SAGE ↓  ',
-                    style: uiBase?.copyWith(
-                      color: cs.error,
-                      fontWeight: FontWeight.w800,
-                      fontSize:
-                          ((uiBase.fontSize ?? 12) * 1.25).clamp(10, 999),
-                    ),
+                    style: base,
+                    children: [
+                      if (isSage) ...[
+                        TextSpan(
+                          text: 'SAGE ↓  ',
+                          style: uiBase?.copyWith(
+                            color: cs.error,
+                            fontWeight: FontWeight.w800,
+                            fontSize:
+                                ((uiBase.fontSize ?? 12) * 1.25).clamp(10, 999),
+                          ),
+                        ),
+                      ],
+                      if (forumName != null && forumName!.isNotEmpty) ...[
+                        TextSpan(
+                          text: '[$forumName]  ',
+                          style: base?.copyWith(
+                            color: Colors.purple,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      if (isReplyLabel && cookieText.startsWith('回串')) ...[
+                        TextSpan(
+                          text: '回串',
+                          style: uiBase?.copyWith(
+                            color: cs.error,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        TextSpan(
+                          text: cookieText.substring(2),
+                          style: base?.copyWith(
+                            color: cookieColor,
+                            fontWeight: isAdmin ? FontWeight.w700 : null,
+                          ),
+                        ),
+                      ] else
+                        TextSpan(
+                          text: cookieText,
+                          style: base?.copyWith(
+                            color: cookieColor,
+                            fontWeight: isAdmin ? FontWeight.w700 : null,
+                          ),
+                        ),
+                      const TextSpan(text: '  '),
+                      TextSpan(
+                        text: _formatToSeconds(time),
+                        style: base?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
                   ),
-                ],
-                if (forumName != null && forumName!.isNotEmpty) ...[
-                  TextSpan(
-                    text: '[$forumName]  ',
-                    style: base?.copyWith(
-                      color: Colors.purple,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (isReplyLabel && cookieText.startsWith('回串')) ...[
-                  TextSpan(
-                    text: '回串',
-                    style: uiBase?.copyWith(
-                      color: cs.error,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  TextSpan(
-                    text: cookieText.substring(2),
-                    style: base?.copyWith(
-                      color: cookieColor,
-                      fontWeight: isAdmin ? FontWeight.w700 : null,
-                    ),
-                  ),
-                ] else
-                  TextSpan(
-                    text: cookieText,
-                    style: base?.copyWith(
-                      color: cookieColor,
-                      fontWeight: isAdmin ? FontWeight.w700 : null,
-                    ),
-                  ),
-                const TextSpan(text: '  '),
-                TextSpan(
-                  text: _formatToSeconds(time),
-                  style: base?.copyWith(color: cs.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (replyCount != null) ...[
-                  const TextSpan(text: '  '),
-                  WidgetSpan(
-                    alignment: PlaceholderAlignment.middle,
-                    child: Icon(
-                      Icons.mode_comment,
-                      size: (base?.fontSize ?? 12),
-                      color: cs.primary,
-                    ),
-                  ),
-                  TextSpan(
-                    text: ' $replyCount',
-                    style: base?.copyWith(color: cs.primary),
-                  ),
-                ],
+              ),
+              if (replyCount != null) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.mode_comment,
+                  size: (base?.fontSize ?? 12),
+                  color: cs.primary,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  '$replyCount',
+                  style: base?.copyWith(color: cs.primary),
+                ),
               ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            ],
           ),
         ],
       ),

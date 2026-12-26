@@ -45,6 +45,7 @@ final class _HistoryPageState extends State<HistoryPage> {
     );
     if (ok != true) return;
     await _store.remove(e.threadId);
+    if (!mounted) return;
     _reload();
   }
 
@@ -93,6 +94,7 @@ final class _HistoryPageState extends State<HistoryPage> {
     );
     if (ok != true) return;
     await _store.removeMany(_selectedIds.value.toList());
+    if (!mounted) return;
     _selectedIds.value = {};
     setState(() => _selectionMode = false);
     _reload();
@@ -215,7 +217,26 @@ final class _HistoryPageState extends State<HistoryPage> {
                 IconButton(
                   tooltip: '清空',
                   onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('清空浏览历史？'),
+                        content: const Text('将删除全部浏览历史记录，无法恢复。'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('取消'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('清空'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true) return;
                     await _store.clear();
+                    if (!mounted) return;
                     _reload();
                   },
                   icon: const Icon(Icons.delete_sweep_outlined),
@@ -235,12 +256,14 @@ final class _HistoryPageState extends State<HistoryPage> {
           if (items.isEmpty) {
             return const Center(child: Text('（空）'));
           }
-          return Listener(
-            onPointerUp: (_) => _onItemPointerUp(),
-            onPointerCancel: (_) => _onItemPointerUp(),
-            child: SmoothListView.separated(
-              controller: _scrollController,
-              itemCount: items.length,
+          return ExcludeSemantics(
+            child: Listener(
+              onPointerUp: (_) => _onItemPointerUp(),
+              onPointerCancel: (_) => _onItemPointerUp(),
+              child: SmoothListView.separated(
+                controller: _scrollController,
+                addSemanticIndexes: false,
+                itemCount: items.length,
               separatorBuilder: (context, index) => const Divider(height: 1),
               itemBuilder: (context, index) {
                 final e = items[index];
@@ -291,6 +314,7 @@ final class _HistoryPageState extends State<HistoryPage> {
                   ),
                 );
               },
+            ),
             ),
           );
         },

@@ -189,7 +189,26 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
             IconButton(
               tooltip: '清空',
               onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('清空发言历史？'),
+                    content: const Text('将删除全部发串与回串历史记录，无法恢复。'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('清空'),
+                      ),
+                    ],
+                  ),
+                );
+                if (ok != true) return;
                 await _store.clear();
+                if (!mounted) return;
                 _reload();
               },
               icon: const Icon(Icons.delete_sweep_outlined),
@@ -224,9 +243,11 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
               if (items.isEmpty) {
                 return const Center(child: Text('（空）'));
               }
-              return SmoothListView.separated(
-                controller: _threadScrollController,
-                itemCount: items.length,
+              return ExcludeSemantics(
+                child: SmoothListView.separated(
+                  controller: _threadScrollController,
+                  addSemanticIndexes: false,
+                  itemCount: items.length,
                 separatorBuilder: (context, index) => const Divider(height: 1),
                 itemBuilder: (context, i) {
                   final e = items[i].e;
@@ -473,6 +494,7 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
                     ),
                   );
                 },
+                ),
               );
             }
 
@@ -687,12 +709,15 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
                 );
               }
 
-              return SmoothListView.separated(
-                controller: _replyScrollController,
-                itemCount: replies.length,
-                separatorBuilder: (context, index) =>
-                    const Divider(height: 1),
-                itemBuilder: (context, i) => buildReplyLine(replies[i]),
+              return ExcludeSemantics(
+                child: SmoothListView.separated(
+                  controller: _replyScrollController,
+                  addSemanticIndexes: false,
+                  itemCount: replies.length,
+                  separatorBuilder: (context, index) =>
+                      const Divider(height: 1),
+                  itemBuilder: (context, i) => buildReplyLine(replies[i]),
+                ),
               );
             }
 

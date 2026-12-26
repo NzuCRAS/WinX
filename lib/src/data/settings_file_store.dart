@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,7 @@ import 'app_settings.dart';
 final class SettingsFileStore {
   static const _fileName = 'settings.json';
   static const _appDirName = 'xdnmb_client';
+  static Future<void> _writeChain = Future<void>.value();
 
   /// Returns the app data directory, creating it if necessary.
   Future<Directory> _getAppDir() async {
@@ -52,11 +54,21 @@ final class SettingsFileStore {
     }
   }
 
-  /// Write settings to disk with pretty-printed JSON.
-  Future<void> write(AppSettings settings) async {
-    final file = await _getFile();
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(settings.toJson()),
-    );
+  /// Write settings to disk atomically (serialized via temp file + rename).
+  Future<void> write(AppSettings settings) {
+    final jsonText = const JsonEncoder.withIndent('  ').convert(settings.toJson());
+    final completer = Completer<void>();
+    _writeChain = _writeChain.then((_) async {
+      try {
+        final file = await _getFile();
+        final tmpFile = File('${file.path}.tmp');
+        await tmpFile.writeAsString(jsonText, flush: true);
+        await tmpFile.rename(file.path);
+        completer.complete();
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
   }
 }

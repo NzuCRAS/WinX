@@ -443,9 +443,11 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                       child: Listener(
                         onPointerUp: (_) => _onItemPointerUp(),
                         onPointerCancel: (_) => _onItemPointerUp(),
-                        child: SmoothListView.separated(
-                          controller: _scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
+                        child: ExcludeSemantics(
+                          child: SmoothListView.separated(
+                            controller: _scrollController,
+                            addSemanticIndexes: false,
+                            physics: const AlwaysScrollableScrollPhysics(),
                           itemCount: _items.length + 1,
                           separatorBuilder: (context, index) =>
                               const Divider(height: 1),
@@ -538,6 +540,7 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                             ),
                           );
                         },
+                      ),
                       ),
                     ),
                   ),

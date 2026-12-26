@@ -954,6 +954,13 @@ final class _DraggableScalableDialogState extends State<_DraggableScalableDialog
     final backShortcut = parseShortcutActivator(
       settings.shortcuts['back'] ?? 'Escape',
     );
+    final shortcuts = <ShortcutActivator, Intent>{
+      const SingleActivator(LogicalKeyboardKey.enter, control: true):
+          const _SendIntent(),
+    };
+    if (backShortcut != null) {
+      shortcuts[backShortcut] = const _CancelIntent();
+    }
 
     return Actions(
       actions: {
@@ -972,11 +979,7 @@ final class _DraggableScalableDialogState extends State<_DraggableScalableDialog
         ),
       },
       child: Shortcuts(
-        shortcuts: {
-          const SingleActivator(LogicalKeyboardKey.enter, control: true):
-              const _SendIntent(),
-          ?backShortcut: const _CancelIntent(),
-        },
+        shortcuts: shortcuts,
         child: Focus(
           autofocus: true,
           child: Material(

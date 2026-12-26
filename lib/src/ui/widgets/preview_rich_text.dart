@@ -106,14 +106,17 @@ final class _SpoilerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Pure black bar without any text.
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-      width: 56,
-      height: height,
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(4),
+    // Pure black bar without any text; exclude from accessibility tree to
+    // avoid dynamic AXTree churn inside scrollable lists on Windows.
+    return ExcludeSemantics(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+        width: 56,
+        height: height,
+        decoration: BoxDecoration(
+          color: Colors.black,
+          borderRadius: BorderRadius.circular(4),
+        ),
       ),
     );
   }

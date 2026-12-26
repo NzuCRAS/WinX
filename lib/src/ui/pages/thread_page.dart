@@ -1315,9 +1315,9 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     );
 
     return Shortcuts(
-      shortcuts: {
-        ?backShortcut: const BackIntent(),
-      },
+      shortcuts: backShortcut == null
+          ? const <ShortcutActivator, Intent>{}
+          : <ShortcutActivator, Intent>{backShortcut: const BackIntent()},
       child: Actions(
         actions: {
           BackIntent: CallbackAction<BackIntent>(
@@ -1634,61 +1634,68 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                                         maxMargin: constraints.maxWidth * 0.4,
                                         onMarginChanged: (w) {
                                           setState(() => _threadLeftMargin = w);
+                                        },
+                                        onMarginChangeEnd: (w) {
                                           // ignore: discarded_futures
-                                          context.read<SettingsController>().setThreadLeftMargin(w);
+                                          context
+                                              .read<SettingsController>()
+                                              .setThreadLeftMargin(w);
                                         },
                                       ),
                                       Expanded(
-                                        child: NotificationListener<ScrollEndNotification>(
-                                          onNotification: (_) {
-                                            _updateCachedCursor(force: true);
-                                            return false;
-                                          },
-                                          child: Scrollbar(
-                                            controller: _scrollController,
-                                            child: ListView.builder(
+                                        child: ExcludeSemantics(
+                                          child: NotificationListener<ScrollEndNotification>(
+                                            onNotification: (_) {
+                                              _updateCachedCursor(force: true);
+                                              return false;
+                                            },
+                                            child: Scrollbar(
                                               controller: _scrollController,
-                                              cacheExtent: 800,
-                                              itemCount: _posts.length +
-                                                  1 +
-                                                  (_showTopLoader ? 1 : 0),
-                                              itemBuilder: (context, index) {
-                                                // Top loader inserted before mainPost.
-                                                if (_showTopLoader && index == 0) {
+                                              child: ListView.builder(
+                                                controller: _scrollController,
+                                                addSemanticIndexes: false,
+                                                cacheExtent: 800,
+                                                itemCount: _posts.length +
+                                                    1 +
+                                                    (_showTopLoader ? 1 : 0),
+                                                itemBuilder: (context, index) {
+                                                  // Top loader inserted before mainPost.
+                                                  if (_showTopLoader && index == 0) {
+                                                    return Column(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        _buildTopLoader(context),
+                                                        const Divider(height: 1),
+                                                      ],
+                                                    );
+                                                  }
+                                                  final adjustedIndex =
+                                                      _showTopLoader ? index - 1 : index;
+                                                  if (adjustedIndex == _posts.length) {
+                                                    return _buildListFooter(context);
+                                                  }
+                                                  final p = _posts[adjustedIndex];
                                                   return Column(
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
-                                                      _buildTopLoader(context),
+                                                      ThreadPostItem(
+                                                        key: _keyForPost(p.id),
+                                                        post: p,
+                                                        index: adjustedIndex,
+                                                        poUserHash: _poUserHash,
+                                                        flashPostId: _flashingPostId,
+                                                        flashPhase: _flashPhase,
+                                                        onReply: () => _replyToPost(p.id),
+                                                        isSearchMatch: _searchMatches
+                                                            .contains(adjustedIndex),
+                                                        inThreadPostIds: _inThreadPostIds,
+                                                        onRefInThread: _onRefInThread,
+                                                      ),
                                                       const Divider(height: 1),
                                                     ],
                                                   );
-                                                }
-                                                final adjustedIndex =
-                                                    _showTopLoader ? index - 1 : index;
-                                                if (adjustedIndex == _posts.length) {
-                                                  return _buildListFooter(context);
-                                                }
-                                                final p = _posts[adjustedIndex];
-                                                return Column(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    ThreadPostItem(
-                                                      key: _keyForPost(p.id),
-                                                      post: p,
-                                                      index: adjustedIndex,
-                                                      poUserHash: _poUserHash,
-                                                      flashPostId: _flashingPostId,
-                                                      flashPhase: _flashPhase,
-                                                      onReply: () => _replyToPost(p.id),
-                                                      isSearchMatch: _searchMatches
-                                                          .contains(adjustedIndex),
-                                                      inThreadPostIds: _inThreadPostIds,
-                                                      onRefInThread: _onRefInThread,
-                                                    ),
-                                                    const Divider(height: 1),
-                                                  ],
-                                                );
-                                              },
+                                                },
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1734,6 +1741,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                           minWidth: 320,
                           maxWidth: maxPanelW,
                           onWidthChanged: (w) => composer.setPanelWidth(w),
+                          onWidthChangeEnd: (_) => composer.persistPanelWidth(),
                         ),
                         SizedBox(
                           width: width.clamp(320.0, maxPanelW),
@@ -1761,11 +1769,13 @@ final class _ThreadLeftDivider extends StatefulWidget {
   final double margin;
   final double maxMargin;
   final ValueChanged<double> onMarginChanged;
+  final ValueChanged<double>? onMarginChangeEnd;
 
   const _ThreadLeftDivider({
     required this.margin,
     required this.maxMargin,
     required this.onMarginChanged,
+    this.onMarginChangeEnd,
   });
 
   @override
@@ -1809,8 +1819,14 @@ final class _ThreadLeftDividerState extends State<_ThreadLeftDivider> {
             _currentMargin = widget.margin;
           });
         },
-        onHorizontalDragEnd: (_) => setState(() => _dragging = false),
-        onHorizontalDragCancel: () => setState(() => _dragging = false),
+        onHorizontalDragEnd: (_) {
+          setState(() => _dragging = false);
+          widget.onMarginChangeEnd?.call(_currentMargin);
+        },
+        onHorizontalDragCancel: () {
+          setState(() => _dragging = false);
+          widget.onMarginChangeEnd?.call(_currentMargin);
+        },
         onHorizontalDragUpdate: (details) {
           _currentMargin = (_currentMargin + details.delta.dx)
               .clamp(0.0, widget.maxMargin);

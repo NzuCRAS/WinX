@@ -784,7 +784,8 @@ final class _HomePageState extends State<HomePage> {
                 inverted: true,
                 onWidthChanged: (w) {
                   setState(() => _sidebarWidth = w);
-                  // Best-effort save; fire-and-forget is fine.
+                },
+                onWidthChangeEnd: (w) {
                   // ignore: discarded_futures
                   context.read<SettingsController>().setSidebarWidth(w);
                 },
@@ -803,6 +804,7 @@ final class _HomePageState extends State<HomePage> {
                         minWidth: 320,
                         maxWidth: maxPanelW,
                         onWidthChanged: (w) => composer.setPanelWidth(w),
+                        onWidthChangeEnd: (_) => composer.persistPanelWidth(),
                       ),
                       SizedBox(
                         width: width.clamp(320.0, maxPanelW),
@@ -1302,69 +1304,72 @@ final class _HomePageState extends State<HomePage> {
 
     return RefreshIndicator(
       onRefresh: _refreshThreads,
-      child: Scrollbar(
-        controller: _scrollController,
-        child: SmoothListView.separated(
+      child: ExcludeSemantics(
+        child: Scrollbar(
           controller: _scrollController,
-          cacheExtent: 800,
-          itemCount: _threads.length + 1,
-          separatorBuilder: (context, index) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            if (index == _threads.length) {
-              return Padding(
-                padding: const EdgeInsets.all(16),
-                child: Center(
-                  child: _loadingPage
-                      ? const CircularProgressIndicator()
-                      : Text(_hasMore ? '上拉加载更多' : '没有更多了'),
-                ),
-              );
-            }
-
-            final t = _threads[index];
-            final p = t.mainPost;
-            final trimmedTitle = p.title.trim();
-            final hasVisibleTitle =
-                trimmedTitle.isNotEmpty && trimmedTitle != '无标题';
-
-            String? forumName;
-            if (_selectedIsTimeline && _forumList != null) {
-              final forum = _forumList!.forumList
-                  .where((f) => f.id == p.forumId)
-                  .firstOrNull;
-              if (forum != null) {
-                forumName = _normalizeForListPreview(forum.showName);
-              }
-            }
-
-            return ThreadListItem(
-              thumbUrl: p.thumbImageUrl,
-              title: hasVisibleTitle ? trimmedTitle : null,
-              content: p.content,
-              cookie: p.userHash,
-              time: p.postTime,
-              isAdmin: p.isAdmin,
-              isSage: p.isSage,
-              replyCount: p.replyCount,
-              forumName: forumName,
-              onTap: () {
-                // Best-effort record visit at entry point.
-                // ignore: discarded_futures
-                _historyStore.recordVisit(
-                  threadId: p.id,
-                  title: hasVisibleTitle ? trimmedTitle : null,
-                );
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => ThreadPage(
-                      mainPostId: p.id,
-                      title: hasVisibleTitle ? trimmedTitle : null,
-                    ),
+          child: SmoothListView.separated(
+            controller: _scrollController,
+            addSemanticIndexes: false,
+            cacheExtent: 800,
+            itemCount: _threads.length + 1,
+            separatorBuilder: (context, index) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              if (index == _threads.length) {
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: _loadingPage
+                        ? const CircularProgressIndicator()
+                        : Text(_hasMore ? '上拉加载更多' : '没有更多了'),
                   ),
                 );
-              },
-            );
-          },
+              }
+
+              final t = _threads[index];
+              final p = t.mainPost;
+              final trimmedTitle = p.title.trim();
+              final hasVisibleTitle =
+                  trimmedTitle.isNotEmpty && trimmedTitle != '无标题';
+
+              String? forumName;
+              if (_selectedIsTimeline && _forumList != null) {
+                final forum = _forumList!.forumList
+                    .where((f) => f.id == p.forumId)
+                    .firstOrNull;
+                if (forum != null) {
+                  forumName = _normalizeForListPreview(forum.showName);
+                }
+              }
+
+              return ThreadListItem(
+                thumbUrl: p.thumbImageUrl,
+                title: hasVisibleTitle ? trimmedTitle : null,
+                content: p.content,
+                cookie: p.userHash,
+                time: p.postTime,
+                isAdmin: p.isAdmin,
+                isSage: p.isSage,
+                replyCount: p.replyCount,
+                forumName: forumName,
+                onTap: () {
+                  // Best-effort record visit at entry point.
+                  // ignore: discarded_futures
+                  _historyStore.recordVisit(
+                    threadId: p.id,
+                    title: hasVisibleTitle ? trimmedTitle : null,
+                  );
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => ThreadPage(
+                        mainPostId: p.id,
+                        title: hasVisibleTitle ? trimmedTitle : null,
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );
