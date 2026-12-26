@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/cookie_controller.dart';
+import '../../data/cookie_store.dart';
 import 'package:smooth_list_view/smooth_list_view.dart';
 import 'qr_import_page.dart';
 
@@ -17,7 +18,18 @@ final class _UserManagePageState extends State<UserManagePage> {
 
   Future<void> _editCookieSlot(BuildContext context, String slotId) async {
     final cookie = context.read<CookieController>();
-    final slot = cookie.slots.firstWhere((s) => s.id == slotId);
+    final slot = cookie.slots.cast<CookieSlot?>().firstWhere(
+          (s) => s?.id == slotId,
+          orElse: () => null,
+        );
+    if (slot == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('饼干槽未找到')),
+        );
+      }
+      return;
+    }
     final noteCtrl = TextEditingController(text: slot.note ?? '');
     final nav = Navigator.of(context);
 

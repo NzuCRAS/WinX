@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../app/settings_controller.dart';
@@ -58,8 +57,8 @@ final class _FontSettingsPageState extends State<FontSettingsPage> {
   Future<void> _pickUserFont(SettingsController settings) async {
     final path = await _userFontLoader.pickAndLoadFont();
     if (path == null) return;
-    final familyName = path.split(Platform.pathSeparator).last
-        .replaceAll(RegExp(r'\.(ttf|otf|ttc|woff|woff2)$', caseSensitive: false), '');
+    final familyName = p.basenameWithoutExtension(path);
+    await settings.addUserFontPath(path);
     await settings.addAvailableFont(familyName);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -305,9 +304,10 @@ final class _FontSettingsPageState extends State<FontSettingsPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('${title}_${config.fontWeight}'),
                   isExpanded: true,
                   isDense: true,
-                  value: config.fontWeight,
+                  initialValue: config.fontWeight,
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
                     contentPadding:

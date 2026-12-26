@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'history_store.dart';
 import 'local_prefs.dart';
 import 'post_history_store.dart';
+import 'settings_file_store.dart';
 
 /// SQLite数据库管理器
 final class DatabaseHelper {
@@ -42,7 +43,11 @@ final class DatabaseHelper {
 
     String baseDir;
     try {
-      final customDir = await LocalPrefs().getDatabaseDirectory();
+      final settings = await SettingsFileStore().read();
+      final customFromSettings = settings?.databaseDirectory;
+      final customDir = (customFromSettings != null && customFromSettings.isNotEmpty)
+          ? customFromSettings
+          : await LocalPrefs().getDatabaseDirectory();
       if (customDir != null && customDir.isNotEmpty) {
         baseDir = customDir;
         if (kDebugMode) debugPrint('Database dir (custom): $baseDir');
@@ -239,7 +244,8 @@ final class DatabaseHelper {
         replyCount: maps[i]['reply_count'],
         thumbImageUrl: maps[i]['thumb_image_url'],
         content: maps[i]['content'],
-        visitedAt: DateTime.parse(maps[i]['visited_at']),
+        visitedAt: DateTime.tryParse(maps[i]['visited_at']?.toString() ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
       );
     });
     return entries;
@@ -252,6 +258,18 @@ final class DatabaseHelper {
       _tableHistory,
       where: 'thread_id = ?',
       whereArgs: [threadId],
+    );
+  }
+
+  /// 批量删除历史记录
+  Future<void> deleteHistoryMany(List<int> threadIds) async {
+    if (threadIds.isEmpty) return;
+    final db = await database;
+    final placeholders = List.filled(threadIds.length, '?').join(',');
+    await db.delete(
+      _tableHistory,
+      where: 'thread_id IN ($placeholders)',
+      whereArgs: threadIds,
     );
   }
 
@@ -315,7 +333,8 @@ final class DatabaseHelper {
         isReply: maps[i]['is_reply'] == 1,
         title: maps[i]['title'],
         content: maps[i]['content'],
-        postedAt: DateTime.parse(maps[i]['posted_at']),
+        postedAt: DateTime.tryParse(maps[i]['posted_at']?.toString() ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
         threadUserHash: maps[i]['thread_user_hash'],
         threadIsAdmin: maps[i]['thread_is_admin'] == 1 ? true : (maps[i]['thread_is_admin'] == 0 ? false : null),
         threadPostTime: maps[i]['thread_post_time'] != null

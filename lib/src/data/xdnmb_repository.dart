@@ -405,13 +405,16 @@ final class XdnmbRepository {
   ///
   /// Keeps a per-thread session of cached pages; within a session the cached
   /// range only grows. Expired sessions are cleaned up by [_cleanupTimer].
+  String _sessionKey(int mainPostId, bool onlyPo) =>
+      '${onlyPo ? 'onlyPo:' : ''}$mainPostId';
+
   Future<void> prefetchThreadAdjacentPages({
     required int mainPostId,
     required int currentPage,
     required bool onlyPo,
   }) async {
     startThreadSession(mainPostId, onlyPo);
-    final key = '${onlyPo ? 'onlyPo:' : ''}$mainPostId';
+    final key = _sessionKey(mainPostId, onlyPo);
     final session = _threadSessions[key];
     if (session == null) return;
     session.touch();
@@ -458,24 +461,6 @@ final class XdnmbRepository {
         return;
       });
     }
-  }
-
-  void _trimThreadPages({
-    required int mainPostId,
-    required bool onlyPo,
-    required int keepMinPage,
-    required int keepMaxPage,
-  }) {
-    final prefix = onlyPo ? 'threadOnlyPo:$mainPostId:' : 'thread:$mainPostId:';
-    final cache = onlyPo ? _onlyPoThreadPageCache : _threadPageCache;
-    cache.removeWhere((k, _) {
-      if (!k.startsWith(prefix)) return false;
-      final parts = k.split(':');
-      if (parts.length < 3) return false;
-      final page = int.tryParse(parts[2]);
-      if (page == null) return false;
-      return page < keepMinPage || page > keepMaxPage;
-    });
   }
 
   Future<void> prefetchForumAdjacentPages({
@@ -878,7 +863,7 @@ final class XdnmbRepository {
   void setThreadCacheTtl(Duration ttl) => _threadCacheTtl = ttl;
 
   void startThreadSession(int mainPostId, bool onlyPo) {
-    final key = '${onlyPo ? 'onlyPo:' : ''}$mainPostId';
+    final key = _sessionKey(mainPostId, onlyPo);
     final session = _threadSessions[key];
     if (session != null) {
       session.touch();
@@ -893,7 +878,7 @@ final class XdnmbRepository {
   }
 
   void endThreadSession(int mainPostId, bool onlyPo) {
-    final key = '${onlyPo ? 'onlyPo:' : ''}$mainPostId';
+    final key = _sessionKey(mainPostId, onlyPo);
     final session = _threadSessions[key];
     if (session != null) {
       session.touch();
@@ -954,7 +939,7 @@ final class XdnmbRepository {
   _threadPageCache.set(key, data);
 
     // Update session if one exists.
-    final sessionKey = 'thread:$mainPostId';
+    final sessionKey = _sessionKey(mainPostId, false);
     final session = _threadSessions[sessionKey];
     if (session != null) {
       session.touch();
@@ -983,7 +968,7 @@ final class XdnmbRepository {
     _onlyPoThreadPageCache.set(key, data);
 
     // Update session if one exists.
-    final sessionKey = 'onlyPo:$mainPostId';
+    final sessionKey = _sessionKey(mainPostId, true);
     final session = _threadSessions[sessionKey];
     if (session != null) {
       session.touch();

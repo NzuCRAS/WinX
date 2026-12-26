@@ -41,6 +41,8 @@ final class SettingsController extends ChangeNotifier {
   String? get databaseDirectory => _settings.databaseDirectory;
   String? get downloadDirectory => _settings.downloadDirectory;
   Map<String, String> get shortcuts => _settings.shortcuts;
+  double? get sidebarWidth => _settings.sidebarWidth;
+  double? get threadLeftMargin => _settings.threadLeftMargin;
   bool get autoCheckUpdate => _settings.autoCheckUpdate;
   DateTime? get lastUpdateCheckAt => _settings.lastUpdateCheckAt;
 
@@ -322,6 +324,23 @@ final class SettingsController extends ChangeNotifier {
 
   // ── Font pool (shared between content and UI) ──
 
+  Future<void> addUserFontPath(String path) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    FontConfig addPath(FontConfig cfg) {
+      if (cfg.userFontPaths.contains(trimmed)) return cfg;
+      return cfg.copyWith(userFontPaths: [...cfg.userFontPaths, trimmed]);
+    }
+
+    final c = addPath(_settings.contentFont);
+    final u = addPath(_settings.uiFont);
+    if (identical(c, _settings.contentFont) && identical(u, _settings.uiFont)) {
+      return;
+    }
+    _settings = _settings.copyWith(contentFont: c, uiFont: u);
+    await _save();
+  }
+
   Future<void> addAvailableFont(String family) async {
     if (family.trim().isEmpty) return;
     final c = _addToPool(_settings.contentFont, family);
@@ -408,6 +427,16 @@ final class SettingsController extends ChangeNotifier {
     await _save();
   }
 
+  Future<void> setSidebarWidth(double? value) async {
+    _settings = _settings.copyWith(sidebarWidth: value);
+    await _save();
+  }
+
+  Future<void> setThreadLeftMargin(double? value) async {
+    _settings = _settings.copyWith(threadLeftMargin: value);
+    await _save();
+  }
+
   // ── Update ──
 
   Future<void> setAutoCheckUpdate(bool value) async {
@@ -424,6 +453,8 @@ final class SettingsController extends ChangeNotifier {
 
   Future<void> reset() async {
     _settings = const AppSettings();
+    onDebugLogChanged?.call(_settings.enableDebugLog);
+    onThreadCacheTtlChanged?.call(_settings.threadCacheTtlMinutes);
     await _save();
   }
 }

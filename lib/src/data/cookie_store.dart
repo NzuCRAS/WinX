@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -134,9 +135,22 @@ final class CookieStore {
   static const _kActiveSlotId = 'xdnmb.activeCookieSlotId.v2';
 
   final FlutterSecureStorage _storage;
+  Future<void> _opChain = Future<void>.value();
 
   CookieStore({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opChain = _opChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   Future<void> _migrateIfNeeded() async {
     final existing = await _storage.read(key: _kSlots);
@@ -161,7 +175,7 @@ final class CookieStore {
     // Keep legacy keys for backward compatibility, but you may delete later.
   }
 
-  Future<void> _ensureSingleDefaults() async {
+  Future<void> _ensureSingleDefaultsLocked() async {
     final slots = await readSlots();
     if (slots.isEmpty) return;
 
@@ -196,6 +210,8 @@ final class CookieStore {
     }
     await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
   }
+
+  Future<void> _ensureSingleDefaults() => _serialized(_ensureSingleDefaultsLocked);
 
   Future<List<CookieSlot>> readSlots() async {
     await _migrateIfNeeded();
@@ -264,130 +280,132 @@ final class CookieStore {
     await _storage.write(key: _kActiveSlotId, value: id);
   }
 
-  Future<void> upsertSlot({required String userHash, String? name}) async {
-  final normalizedUserHash = normalizeUserHashForStorage(userHash);
-  if (normalizedUserHash.isEmpty) return;
-    final slots = await readSlots();
+  Future<void> upsertSlot({required String userHash, String? name}) =>
+      _serialized(() async {
+        final normalizedUserHash = normalizeUserHashForStorage(userHash);
+        if (normalizedUserHash.isEmpty) return;
+        final slots = await readSlots();
 
-    // If userHash already exists, update its name and activate it.
-    final existingIndex =
-    slots.indexWhere((s) => s.userHash.trim() == normalizedUserHash.trim());
-    if (existingIndex >= 0) {
-      final existing = slots[existingIndex];
-      final updated = CookieSlot(
-        id: existing.id,
-        userHash: existing.userHash,
-        name: name ?? existing.name,
-        note: existing.note,
-        isDefaultPost: existing.isDefaultPost,
-        isDefaultAuth: existing.isDefaultAuth,
-        createdAtMs: existing.createdAtMs,
-      );
-      final newSlots = [...slots]..[existingIndex] = updated;
-      await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
-      await setActiveSlot(updated.id);
-      await _ensureSingleDefaults();
-      return;
-    }
+        // If userHash already exists, update its name and activate it.
+        final existingIndex = slots
+            .indexWhere((s) => s.userHash.trim() == normalizedUserHash.trim());
+        if (existingIndex >= 0) {
+          final existing = slots[existingIndex];
+          final updated = CookieSlot(
+            id: existing.id,
+            userHash: existing.userHash,
+            name: name ?? existing.name,
+            note: existing.note,
+            isDefaultPost: existing.isDefaultPost,
+            isDefaultAuth: existing.isDefaultAuth,
+            createdAtMs: existing.createdAtMs,
+          );
+          final newSlots = [...slots]..[existingIndex] = updated;
+          await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+          await setActiveSlot(updated.id);
+          await _ensureSingleDefaultsLocked();
+          return;
+        }
 
-    final slot = CookieSlot(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-  userHash: normalizedUserHash,
-      name: name,
-  isDefaultPost: slots.isEmpty,
-  isDefaultAuth: slots.isEmpty,
-      createdAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
+        final slot = CookieSlot(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          userHash: normalizedUserHash,
+          name: name,
+          isDefaultPost: slots.isEmpty,
+          isDefaultAuth: slots.isEmpty,
+          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
 
-    final newSlots = [...slots, slot];
-    await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
-    await setActiveSlot(slot.id);
-    await _ensureSingleDefaults();
-  }
+        final newSlots = [...slots, slot];
+        await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+        await setActiveSlot(slot.id);
+        await _ensureSingleDefaultsLocked();
+      });
 
   Future<void> updateSlot(
     String id, {
     String? name,
     String? note,
-  }) async {
-    final slots = await readSlots();
-    final idx = slots.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    final s = slots[idx];
-    final updated = CookieSlot(
-      id: s.id,
-      userHash: s.userHash,
-      name: name ?? s.name,
-      note: note ?? s.note,
-      isDefaultPost: s.isDefaultPost,
-      isDefaultAuth: s.isDefaultAuth,
-      createdAtMs: s.createdAtMs,
-    );
-    final newSlots = [...slots]..[idx] = updated;
-    await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
-  }
+  }) =>
+      _serialized(() async {
+        final slots = await readSlots();
+        final idx = slots.indexWhere((s) => s.id == id);
+        if (idx < 0) return;
+        final s = slots[idx];
+        final updated = CookieSlot(
+          id: s.id,
+          userHash: s.userHash,
+          name: name ?? s.name,
+          note: note ?? s.note,
+          isDefaultPost: s.isDefaultPost,
+          isDefaultAuth: s.isDefaultAuth,
+          createdAtMs: s.createdAtMs,
+        );
+        final newSlots = [...slots]..[idx] = updated;
+        await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+      });
 
-  Future<void> setDefaultPostSlot(String id) async {
-    final slots = await readSlots();
-    if (slots.isEmpty) return;
-    final newSlots = <CookieSlot>[];
-    for (final s in slots) {
-      newSlots.add(CookieSlot(
-        id: s.id,
-        userHash: s.userHash,
-        name: s.name,
-        note: s.note,
-        isDefaultPost: s.id == id,
-        isDefaultAuth: s.isDefaultAuth,
-        createdAtMs: s.createdAtMs,
-      ));
-    }
-    await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
-    await _ensureSingleDefaults();
-  }
+  Future<void> setDefaultPostSlot(String id) => _serialized(() async {
+        final slots = await readSlots();
+        if (slots.isEmpty) return;
+        final newSlots = <CookieSlot>[];
+        for (final s in slots) {
+          newSlots.add(CookieSlot(
+            id: s.id,
+            userHash: s.userHash,
+            name: s.name,
+            note: s.note,
+            isDefaultPost: s.id == id,
+            isDefaultAuth: s.isDefaultAuth,
+            createdAtMs: s.createdAtMs,
+          ));
+        }
+        await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+        await _ensureSingleDefaultsLocked();
+      });
 
-  Future<void> setDefaultAuthSlot(String id) async {
-    final slots = await readSlots();
-    if (slots.isEmpty) return;
-    final newSlots = <CookieSlot>[];
-    for (final s in slots) {
-      newSlots.add(CookieSlot(
-        id: s.id,
-        userHash: s.userHash,
-        name: s.name,
-        note: s.note,
-        isDefaultPost: s.isDefaultPost,
-        isDefaultAuth: s.id == id,
-        createdAtMs: s.createdAtMs,
-      ));
-    }
-    await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
-    await _ensureSingleDefaults();
-  }
+  Future<void> setDefaultAuthSlot(String id) => _serialized(() async {
+        final slots = await readSlots();
+        if (slots.isEmpty) return;
+        final newSlots = <CookieSlot>[];
+        for (final s in slots) {
+          newSlots.add(CookieSlot(
+            id: s.id,
+            userHash: s.userHash,
+            name: s.name,
+            note: s.note,
+            isDefaultPost: s.isDefaultPost,
+            isDefaultAuth: s.id == id,
+            createdAtMs: s.createdAtMs,
+          ));
+        }
+        await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+        await _ensureSingleDefaultsLocked();
+      });
 
-  Future<void> deleteSlot(String id) async {
-    final slots = await readSlots();
-    final newSlots = slots.where((s) => s.id != id).toList();
-    await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
+  Future<void> deleteSlot(String id) => _serialized(() async {
+        final slots = await readSlots();
+        final newSlots = slots.where((s) => s.id != id).toList();
+        await _storage.write(key: _kSlots, value: jsonEncode(newSlots));
 
-    final activeId = await readActiveSlotId();
-    if (activeId == id) {
-      if (newSlots.isEmpty) {
+        final activeId = await readActiveSlotId();
+        if (activeId == id) {
+          if (newSlots.isEmpty) {
+            await _storage.delete(key: _kActiveSlotId);
+          } else {
+            await setActiveSlot(newSlots.first.id);
+          }
+        }
+
+        await _ensureSingleDefaultsLocked();
+      });
+
+  Future<void> clearAll() => _serialized(() async {
+        await _storage.delete(key: _kSlots);
         await _storage.delete(key: _kActiveSlotId);
-      } else {
-        await setActiveSlot(newSlots.first.id);
-      }
-    }
-
-  await _ensureSingleDefaults();
-  }
-
-  Future<void> clearAll() async {
-    await _storage.delete(key: _kSlots);
-    await _storage.delete(key: _kActiveSlotId);
-    // legacy
-    await _storage.delete(key: _kLegacyUserHash);
-    await _storage.delete(key: _kLegacyCookieName);
-  }
+        // legacy
+        await _storage.delete(key: _kLegacyUserHash);
+        await _storage.delete(key: _kLegacyCookieName);
+      });
 }
 

@@ -6,7 +6,6 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' hide Client;
 import 'package:http/io_client.dart';
-import 'package:http_parser/http_parser.dart';
 
 import 'urls.dart';
 import 'xdnmb.dart';

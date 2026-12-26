@@ -20,6 +20,7 @@ final class ThreadListItem extends StatelessWidget {
   final bool isAdmin;
   final bool isSage;
   final int? replyCount;
+  final String? forumName;
   final VoidCallback? onTap;
   final VoidCallback? onSecondaryTap;
 
@@ -33,6 +34,7 @@ final class ThreadListItem extends StatelessWidget {
     this.isAdmin = false,
     this.isSage = false,
     this.replyCount,
+    this.forumName,
     this.onTap,
     this.onSecondaryTap,
   });
@@ -162,6 +164,15 @@ final class ThreadListItem extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       fontSize:
                           ((uiBase.fontSize ?? 12) * 1.25).clamp(10, 999),
+                    ),
+                  ),
+                ],
+                if (forumName != null && forumName!.isNotEmpty) ...[
+                  TextSpan(
+                    text: '[$forumName]  ',
+                    style: base?.copyWith(
+                      color: Colors.purple,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],

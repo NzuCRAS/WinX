@@ -30,8 +30,8 @@ final class DebugSettingsPage extends StatelessWidget {
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (context) => AlertDialog(
-                  title: const Text('恢复默认设置'),
-                  content: const Text('确定将所有设置恢复为默认值吗？'),
+                  title: const Text('恢复默认调试设置'),
+                  content: const Text('确定将调试设置恢复为默认值吗？'),
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(context, false),
@@ -45,11 +45,11 @@ final class DebugSettingsPage extends StatelessWidget {
                 ),
               );
               if (ok == true) {
-                await settings.reset();
+                await settings.setEnableDebugLog(false);
               }
             },
             icon: const Icon(Icons.restore),
-            label: const Text('恢复默认'),
+            label: const Text('恢复默认调试设置'),
           ),
         ),
       ],

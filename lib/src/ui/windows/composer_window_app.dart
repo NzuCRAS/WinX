@@ -13,6 +13,7 @@ import '../../app/cookie_controller.dart';
 import '../../app/settings_controller.dart';
 import '../../data/cookie_store.dart';
 import '../../data/local_prefs.dart';
+import '../../data/user_font_loader.dart';
 import '../../data/xdnmb_repository.dart';
 import 'composer_window_controller.dart';
 import 'composer_window_page.dart';
@@ -50,7 +51,7 @@ final class _ComposerWindowAppState extends State<ComposerWindowApp>
     super.initState();
     _args = jsonDecode(widget.arguments) as Map<String, dynamic>;
     _settings = SettingsController(prefs: LocalPrefs());
-    _composer = WindowComposerController();
+    _composer = WindowComposerController()..windowId = widget.windowId;
     _composer.init(_args);
     windowManager.addListener(this);
     _initAsync();
@@ -58,6 +59,13 @@ final class _ComposerWindowAppState extends State<ComposerWindowApp>
 
   Future<void> _initAsync() async {
     await _settings.init();
+    final allUserPaths = <String>{
+      ..._settings.contentFont.userFontPaths,
+      ..._settings.uiFont.userFontPaths,
+    };
+    if (allUserPaths.isNotEmpty) {
+      await UserFontLoader().loadAll(allUserPaths.toList());
+    }
     await _initAppState();
     _setupMethodHandler();
     if (mounted) {
@@ -190,13 +198,8 @@ final class _ComposerWindowAppState extends State<ComposerWindowApp>
               colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
               useMaterial3: true,
               visualDensity: VisualDensity.standard,
-              fontFamilyFallback: const [
-                'Segoe UI',
-                'Microsoft YaHei UI',
-                'Microsoft YaHei',
-                'Noto Sans CJK SC',
-                'Noto Sans',
-              ],
+              fontFamily: _settings.uiFontFamily,
+              fontFamilyFallback: _settings.uiFontFallback,
               textTheme: ThemeData.light().textTheme.apply(
                     bodyColor: Colors.black87,
                     displayColor: Colors.black87,
@@ -209,13 +212,8 @@ final class _ComposerWindowAppState extends State<ComposerWindowApp>
               ),
               useMaterial3: true,
               visualDensity: VisualDensity.standard,
-              fontFamilyFallback: const [
-                'Segoe UI',
-                'Microsoft YaHei UI',
-                'Microsoft YaHei',
-                'Noto Sans CJK SC',
-                'Noto Sans',
-              ],
+              fontFamily: _settings.uiFontFamily,
+              fontFamilyFallback: _settings.uiFontFallback,
             ),
             home: const ComposerWindowPage(),
           );

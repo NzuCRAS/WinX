@@ -71,9 +71,10 @@ final class ComposerEditor extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    key: ValueKey(controller.selectedCookieSlotId),
                     isExpanded: true,
                     menuMaxHeight: 300,
-                    value: controller.selectedCookieSlotId,
+                    initialValue: controller.selectedCookieSlotId,
                     items: slotItems
                         .map(
                           (s) => DropdownMenuItem(

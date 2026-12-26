@@ -8,12 +8,18 @@ final class ResizableDivider extends StatefulWidget {
   final double maxWidth;
   final ValueChanged<double> onWidthChanged;
 
+  /// When true, inverts the drag direction so that dragging right
+  /// increases width (useful when the divider sits on the right side
+  /// of the panel being resized, e.g. the left sidebar).
+  final bool inverted;
+
   const ResizableDivider({
     super.key,
     required this.width,
     required this.minWidth,
     required this.maxWidth,
     required this.onWidthChanged,
+    this.inverted = false,
   });
 
   @override
@@ -23,6 +29,21 @@ final class ResizableDivider extends StatefulWidget {
 final class _ResizableDividerState extends State<ResizableDivider> {
   bool _hovering = false;
   bool _dragging = false;
+  double _currentWidth = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentWidth = widget.width;
+  }
+
+  @override
+  void didUpdateWidget(covariant ResizableDivider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.width != oldWidget.width) {
+      _currentWidth = widget.width;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,14 +56,21 @@ final class _ResizableDividerState extends State<ResizableDivider> {
       onExit: (_) => setState(() => _hovering = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
+        onHorizontalDragStart: (_) {
+          setState(() {
+            _dragging = true;
+            _currentWidth = widget.width;
+          });
+        },
         onHorizontalDragEnd: (_) => setState(() => _dragging = false),
         onHorizontalDragCancel: () => setState(() => _dragging = false),
         onHorizontalDragUpdate: (details) {
-          final newWidth = widget.width - details.delta.dx;
-          widget.onWidthChanged(
-            newWidth.clamp(widget.minWidth, widget.maxWidth),
+          final delta = widget.inverted ? details.delta.dx : -details.delta.dx;
+          _currentWidth = (_currentWidth + delta).clamp(
+            widget.minWidth,
+            widget.maxWidth,
           );
+          widget.onWidthChanged(_currentWidth);
         },
         child: SizedBox(
           width: 8,

@@ -31,10 +31,16 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
   bool _loadingMore = false;
   final Set<int> _seenIds = <int>{};
 
+  bool _selectionMode = false;
+  final ValueNotifier<Set<int>> _selectedIds = ValueNotifier<Set<int>>({});
+  bool _dragSelecting = false;
+  Offset? _mouseLocalPosition;
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _scrollController.addListener(_onScrollDuringDrag);
     // ignore: discarded_futures
     Future.microtask(_init);
   }
@@ -62,6 +68,8 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScrollDuringDrag);
+    _selectedIds.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -88,9 +96,7 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
       _items = const [];
     });
 
-    _seenIds
-      ..clear()
-      ..addAll(_items.map((e) => e.id));
+    _seenIds.clear();
 
     try {
       final repo = context.read<AppState>().repo;
@@ -189,20 +195,194 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
     }
   }
 
+  void _toggleSelectionMode() {
+    setState(() {
+      _selectionMode = !_selectionMode;
+      if (!_selectionMode) {
+        _selectedIds.value = {};
+        _dragSelecting = false;
+      }
+    });
+  }
+
+  void _toggleSelectAll() {
+    final allIds = _items.map((f) => f.id).toSet();
+    if (_selectedIds.value.length == _items.length) {
+      _selectedIds.value = {};
+    } else {
+      _selectedIds.value = allIds;
+    }
+  }
+
+  void _toggleInvertSelection() {
+    final allIds = _items.map((f) => f.id).toSet();
+    _selectedIds.value = allIds.difference(_selectedIds.value);
+  }
+
+  Future<void> _batchUnsubscribe() async {
+    if (_selectedIds.value.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('批量取消订阅'),
+        content: Text('确定取消订阅选中的 ${_selectedIds.value.length} 个串吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('不取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('取消订阅'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    final feedId = await _store.readFeedId();
+    if (!mounted) return;
+    final repo = context.read<AppState>().repo;
+    int successCount = 0;
+    int failCount = 0;
+
+    for (final id in _selectedIds.value) {
+      try {
+        await repo.deleteFeed(feedId, id);
+        successCount++;
+      } catch (_) {
+        failCount++;
+      }
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          failCount == 0
+              ? '已取消订阅 $successCount 个串'
+              : '已取消 $successCount 个，失败 $failCount 个',
+        ),
+      ),
+    );
+
+    _selectedIds.value = {};
+    setState(() => _selectionMode = false);
+    await _refresh();
+  }
+
+  void _onItemTap(api.Feed f) {
+    if (_selectionMode) {
+      final current = Set<int>.from(_selectedIds.value);
+      if (current.contains(f.id)) {
+        current.remove(f.id);
+      } else {
+        current.add(f.id);
+      }
+      _selectedIds.value = current;
+    } else {
+      final title =
+          f.title.trim().isEmpty || f.title == '无标题' ? null : f.title.trim();
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) =>
+              ThreadPage(mainPostId: f.id, title: title),
+        ),
+      );
+    }
+  }
+
+  void _onItemPointerDown(api.Feed f) {
+    if (!_selectionMode) return;
+    _dragSelecting = true;
+  }
+
+  void _onItemPointerMove(api.Feed f) {
+    if (!_selectionMode || !_dragSelecting) return;
+    final current = Set<int>.from(_selectedIds.value);
+    current.add(f.id);
+    _selectedIds.value = current;
+  }
+
+  void _onItemPointerUp() {
+    _dragSelecting = false;
+  }
+
+  void _onScrollDuringDrag() {
+    if (!_dragSelecting || _mouseLocalPosition == null) return;
+    _selectItemAtPosition(_mouseLocalPosition!);
+  }
+
+  void _selectItemAtPosition(Offset localPos) {
+    if (_items.isEmpty || !_scrollController.hasClients) return;
+    final scrollOffset = _scrollController.position.pixels;
+    const itemHeight = 80.0;
+    final targetY = localPos.dy + scrollOffset;
+    final estimatedIndex = (targetY / itemHeight).floor();
+    if (estimatedIndex >= 0 && estimatedIndex < _items.length) {
+      final id = _items[estimatedIndex].id;
+      final current = Set<int>.from(_selectedIds.value);
+      current.add(id);
+      _selectedIds.value = current;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('订阅'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : _refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
+        title: _selectionMode
+            ? ValueListenableBuilder<Set<int>>(
+                valueListenable: _selectedIds,
+                builder: (context, selectedIds, child) {
+                  return Text('已选中 ${selectedIds.length} 项');
+                },
+              )
+            : const Text('订阅'),
+        leading: _selectionMode
+            ? IconButton(
+                tooltip: '退出多选',
+                onPressed: _toggleSelectionMode,
+                icon: const Icon(Icons.close),
+              )
+            : null,
+        actions: _selectionMode
+            ? [
+                IconButton(
+                  tooltip: '全选',
+                  onPressed: _toggleSelectAll,
+                  icon: const Icon(Icons.select_all),
+                ),
+                IconButton(
+                  tooltip: '反选',
+                  onPressed: _toggleInvertSelection,
+                  icon: const Icon(Icons.flip),
+                ),
+                ValueListenableBuilder<Set<int>>(
+                  valueListenable: _selectedIds,
+                  builder: (context, selectedIds, child) {
+                    return IconButton(
+                      tooltip: '取消订阅选中',
+                      onPressed: selectedIds.isEmpty ? null : _batchUnsubscribe,
+                      icon: const Icon(Icons.delete),
+                    );
+                  },
+                ),
+              ]
+            : [
+                IconButton(
+                  tooltip: '多选',
+                  onPressed: _toggleSelectionMode,
+                  icon: const Icon(Icons.checklist),
+                ),
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: _loading ? null : _refresh,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
       ),
       body: Column(
         children: [
@@ -257,15 +437,22 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                         ),
                       ],
                     )
-          : SmoothListView.separated(
-            duration: const Duration(milliseconds: 350),
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-                        itemCount: _items.length + 1,
-                        separatorBuilder: (context, index) =>
-                            const Divider(height: 1),
-                        itemBuilder: (context, index) {
-                          if (index == _items.length) {
+                  : MouseRegion(
+                      onHover: (event) {
+                        _mouseLocalPosition = event.localPosition;
+                      },
+                      child: Listener(
+                        onPointerUp: (_) => _onItemPointerUp(),
+                        onPointerCancel: (_) => _onItemPointerUp(),
+                        child: SmoothListView.separated(
+                          duration: const Duration(milliseconds: 350),
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          itemCount: _items.length + 1,
+                          separatorBuilder: (context, index) =>
+                              const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            if (index == _items.length) {
                             final isLoading = _loading || _loadingMore;
                             if (_items.isEmpty) {
                               return Padding(
@@ -273,7 +460,8 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                                 child: Center(
                                   child: Text(
                                     isLoading ? '加载中…' : '（空）',
-                                    style: TextStyle(color: cs.onSurfaceVariant),
+                                    style: TextStyle(
+                                        color: cs.onSurfaceVariant),
                                   ),
                                 ),
                               );
@@ -285,7 +473,8 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                                 child: Center(
                                   child: Text(
                                     '没有更多了',
-                                    style: TextStyle(color: cs.onSurfaceVariant),
+                                    style: TextStyle(
+                                        color: cs.onSurfaceVariant),
                                   ),
                                 ),
                               );
@@ -296,20 +485,21 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                               child: Center(
                                 child: FilledButton.tonal(
                                   onPressed: isLoading ? null : _loadMore,
-                                  child: Text(isLoading ? '加载中…' : '点击加载更多'),
+                                  child: Text(
+                                      isLoading ? '加载中…' : '点击加载更多'),
                                 ),
                               ),
                             );
                           }
 
                           final f = _items[index];
-                          final title =
-                              f.title.trim().isEmpty || f.title == '无标题'
-                                  ? null
-                                  : f.title.trim();
+                          final title = f.title.trim().isEmpty ||
+                                  f.title == '无标题'
+                              ? null
+                              : f.title.trim();
                           final thumbUrl = f.thumbImageUrl;
 
-                          return ThreadListItem(
+                          Widget item = ThreadListItem(
                             thumbUrl: thumbUrl,
                             isSage: f.isSage,
                             title: title,
@@ -317,25 +507,46 @@ final class _SubscriptionPageState extends State<SubscriptionPage> {
                             cookie: f.userHash,
                             time: f.postTime,
                             isAdmin: f.isAdmin,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => ThreadPage(
-                                      mainPostId: f.id, title: title),
+                          );
+
+                          if (_selectionMode) {
+                            item = Row(
+                              children: [
+                                ValueListenableBuilder<Set<int>>(
+                                  valueListenable: _selectedIds,
+                                  builder: (context, selectedIds, child) {
+                                    return Checkbox(
+                                      value: selectedIds.contains(f.id),
+                                      onChanged: (_) => _onItemTap(f),
+                                    );
+                                  },
                                 ),
-                              );
-                            },
-                            onSecondaryTap: () {
-                              // ignore: discarded_futures
-                              _confirmUnsubscribe(f);
-                            },
+                                Expanded(child: item),
+                              ],
+                            );
+                          }
+
+                          return Listener(
+                            onPointerDown: (_) => _onItemPointerDown(f),
+                            onPointerMove: (_) => _onItemPointerMove(f),
+                            child: InkWell(
+                              onTap: () => _onItemTap(f),
+                              onSecondaryTap: _selectionMode
+                                  ? null
+                                  : () {
+                                      _confirmUnsubscribe(f);
+                                    },
+                              child: item,
+                            ),
                           );
                         },
                       ),
+                    ),
+                  ),
+                ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       bottomNavigationBar: _loadedFeedId == null
           ? null
           : Padding(

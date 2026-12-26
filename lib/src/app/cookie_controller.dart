@@ -90,6 +90,10 @@ final class CookieController extends ChangeNotifier {
     defaultPostSlotId = defaultPost?.id;
     defaultAuthSlotId = defaultAuth?.id;
     cookieName = cookie.name;
+    _repo.setAuthCookie(defaultAuth?.userHash == null
+        ? null
+        : XdnmbCookie(defaultAuth!.userHash, name: defaultAuth.name).cookie);
+    _repo.clearCaches();
     notifyListeners();
   }
 

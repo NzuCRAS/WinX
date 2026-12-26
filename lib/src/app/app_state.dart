@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/io_client.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:xdnmb_api/xdnmb_api.dart';
 
@@ -169,23 +170,23 @@ final class AppState extends ChangeNotifier {
   Future<void> _loadDefaultFonts() async {
     try {
       final docsDir = await getApplicationDocumentsDirectory();
-      final fontsDir = Directory('${docsDir.path}/xdnmb_client/fonts');
+      final fontsDir = Directory(p.join(docsDir.path, 'xdnmb_client', 'fonts'));
       if (!await fontsDir.exists()) return;
 
       final files = await fontsDir
           .list()
-          .where((e) =>
-              e is File &&
-              e.path.toLowerCase().endsWith('.ttf') ||
-              e.path.toLowerCase().endsWith('.otf'))
+          .where((e) {
+            if (e is! File) return false;
+            final ext = p.extension(e.path).toLowerCase();
+            return ext == '.ttf' || ext == '.otf' || ext == '.ttc';
+          })
           .cast<File>()
           .toList();
 
       for (final file in files) {
         try {
           final bytes = await file.readAsBytes();
-          final familyName = file.path.split('/').last
-              .replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
+          final familyName = p.basenameWithoutExtension(file.path);
           final loader = FontLoader(familyName);
           loader.addFont(Future.value(ByteData.view(bytes.buffer)));
           await loader.load();

@@ -80,6 +80,32 @@ final class BrowseSettingsPage extends StatelessWidget {
             const Text('30分'),
           ],
         ),
+        const SizedBox(height: 24),
+        Text('串内左侧留白', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Text('0'),
+            Expanded(
+              child: Slider(
+                value: settings.threadLeftMargin ?? 0,
+                min: 0,
+                max: 400,
+                divisions: 20,
+                label: '${(settings.threadLeftMargin ?? 0).round()}px',
+                onChanged: (v) => settings.setThreadLeftMargin(v),
+              ),
+            ),
+            const Text('400'),
+          ],
+        ),
+        Text(
+          '串内视图左侧留白宽度（桌面端宽屏下调整阅读位置）',
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
         const SizedBox(height: 32),
         Center(
           child: OutlinedButton.icon(
@@ -107,6 +133,7 @@ final class BrowseSettingsPage extends StatelessWidget {
                 await settings.setShowLineBreakIndicator(true);
                 await settings.setThreadPreloadDistance(240.0);
                 await settings.setThreadCacheTtlMinutes(5);
+                await settings.setThreadLeftMargin(0);
               }
             },
             icon: const Icon(Icons.restore),

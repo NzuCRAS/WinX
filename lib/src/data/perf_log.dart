@@ -96,6 +96,6 @@ final class StageTimer {
     for (final e in fields.entries) {
       parts.add('${e.key}=${e.value}');
     }
-    return ' ' + parts.join(' ');
+    return ' ${parts.join(' ')}';
   }
 }

@@ -37,9 +37,14 @@ void main(List<String> args) async {
     if (windowType == 'imageViewer') {
       final imagePath = decoded?['imagePath'] as String? ?? '';
       final title = decoded?['title'] as String?;
+      final callerWindowId = decoded?['callerWindowId'] as String? ?? '0';
       runApp(MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: ImageViewerWindowPage(imagePath: imagePath, title: title),
+        home: ImageViewerWindowPage(
+          imagePath: imagePath,
+          title: title,
+          callerWindowId: callerWindowId,
+        ),
       ));
     } else {
       final windowId = args.length > 1 ? args[1] : '0';
@@ -144,9 +149,9 @@ final class _App extends StatelessWidget {
         visualDensity: VisualDensity.standard,
         pageTransitionsTheme: const PageTransitionsTheme(
           builders: {
-            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
           },
         ),
         textTheme: ThemeData.light().textTheme.apply(
@@ -163,9 +168,9 @@ final class _App extends StatelessWidget {
         visualDensity: VisualDensity.standard,
         pageTransitionsTheme: const PageTransitionsTheme(
           builders: {
-            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
           },
         ),
       ),

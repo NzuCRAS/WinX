@@ -52,6 +52,7 @@ final class _HomePageState extends State<HomePage> {
 
   int _sectionIndex = 0; // 0=start, 1=forum, 2=sub, 3=history, 4=myPosts, 5=user
   bool _sidebarExpanded = true;
+  double _sidebarWidth = 300;
 
   // paging
   int _page = 1;
@@ -89,8 +90,14 @@ final class _HomePageState extends State<HomePage> {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadForumList());
-  WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowAnnouncementOnce());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowAnnouncementOnce());
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshRandomCover());
+
+    // Load saved sidebar width from settings.
+    final savedWidth = context.read<SettingsController>().sidebarWidth;
+    if (savedWidth != null) {
+      _sidebarWidth = savedWidth.clamp(160.0, 600.0);
+    }
 
     // Listen for refresh signal from sub-window composer.
     final composer = context.read<ComposerController>();
@@ -121,15 +128,18 @@ final class _HomePageState extends State<HomePage> {
     if (!mounted) return;
 
     await settings.setLastUpdateCheckAt(now);
+    if (!mounted) return;
 
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     if (info != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('发现新版本 ${info.displayVersion}，请前往设置更新'),
           action: SnackBarAction(
             label: '前往',
             onPressed: () {
-              Navigator.of(context).push(
+              nav.push(
                 MaterialPageRoute(builder: (_) => const SettingsShellPage()),
               );
             },
@@ -442,9 +452,9 @@ final class _HomePageState extends State<HomePage> {
   }
 
   /// Parse forum names that contain simple HTML-like tags from API, e.g.
-  /// 任天堂<font color="DeepSkyBlue">N</font><font color="red">S</font>
+  /// `任天堂<font color="DeepSkyBlue">N</font><font color="red">S</font>`
   ///
-  /// We only support <font color="...">text</font> here.
+  /// We only support `<font color="...">text</font>` here.
   /// Unknown colors fall back to default text style.
   /// Inline newlines/spaces are preserved, but we still apply list preview
   /// normalization to avoid multi-line glitches.
@@ -757,14 +767,28 @@ final class _HomePageState extends State<HomePage> {
         final composer = context.watch<ComposerController>();
         final showPanel = composer.isOpen && composer.displayMode == ComposerDisplayMode.panel;
         final maxPanelW = constraints.maxWidth * 0.55;
+        final maxSidebarW = constraints.maxWidth * 0.45;
 
         return Row(
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 150),
-              width: _sidebarExpanded ? 300 : 72,
+              width: _sidebarExpanded ? _sidebarWidth : 72,
               child: _buildLeftSidebar(settings),
             ),
+            if (_sidebarExpanded)
+              ResizableDivider(
+                width: _sidebarWidth,
+                minWidth: 160,
+                maxWidth: maxSidebarW,
+                inverted: true,
+                onWidthChanged: (w) {
+                  setState(() => _sidebarWidth = w);
+                  // Best-effort save; fire-and-forget is fine.
+                  // ignore: discarded_futures
+                  context.read<SettingsController>().setSidebarWidth(w);
+                },
+              ),
             const VerticalDivider(width: 1),
             Expanded(child: _buildRightPane()),
             if (showPanel)
@@ -894,8 +918,21 @@ final class _HomePageState extends State<HomePage> {
                       _sidebarExpanded ? Alignment.centerRight : Alignment.center,
                   child: IconButton(
                     tooltip: _sidebarExpanded ? '收起侧栏' : '展开侧栏',
-                    onPressed: () =>
-                        setState(() => _sidebarExpanded = !_sidebarExpanded),
+                    onPressed: () {
+                      setState(() {
+                        if (_sidebarExpanded) {
+                          // Collapsing: width is already saved in _sidebarWidth.
+                          _sidebarExpanded = false;
+                        } else {
+                          _sidebarExpanded = true;
+                          // Restore width from settings if available.
+                          final saved = context.read<SettingsController>().sidebarWidth;
+                          if (saved != null) {
+                            _sidebarWidth = saved.clamp(160.0, 600.0);
+                          }
+                        }
+                      });
+                    },
                     icon: Icon(_sidebarExpanded
                         ? Icons.chevron_left
                         : Icons.chevron_right),
@@ -1289,6 +1326,17 @@ final class _HomePageState extends State<HomePage> {
           final trimmedTitle = p.title.trim();
           final hasVisibleTitle =
               trimmedTitle.isNotEmpty && trimmedTitle != '无标题';
+
+          String? forumName;
+          if (_selectedIsTimeline && _forumList != null) {
+            final forum = _forumList!.forumList
+                .where((f) => f.id == p.forumId)
+                .firstOrNull;
+            if (forum != null) {
+              forumName = _normalizeForListPreview(forum.showName);
+            }
+          }
+
           return AnimatedListItem(
             index: index,
             child: ThreadListItem(
@@ -1300,6 +1348,7 @@ final class _HomePageState extends State<HomePage> {
               isAdmin: p.isAdmin,
               isSage: p.isSage,
               replyCount: p.replyCount,
+              forumName: forumName,
               onTap: () {
                 // Best-effort record visit at entry point.
                 // ignore: discarded_futures

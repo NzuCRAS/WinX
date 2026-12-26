@@ -15,8 +15,14 @@ import 'image_editor/image_editor_exporter.dart';
 final class ImageViewerWindowPage extends StatefulWidget {
   final String imagePath;
   final String? title;
+  final String callerWindowId;
 
-  const ImageViewerWindowPage({super.key, required this.imagePath, this.title});
+  const ImageViewerWindowPage({
+    super.key,
+    required this.imagePath,
+    this.title,
+    this.callerWindowId = '0',
+  });
 
   @override
   State<ImageViewerWindowPage> createState() => _ImageViewerWindowPageState();
@@ -61,8 +67,8 @@ final class _ImageViewerWindowPageState extends State<ImageViewerWindowPage> {
 
   Matrix4 get _flipMatrix {
     final m = Matrix4.identity();
-    if (_editState.flippedH) m.scale(-1.0, 1.0, 1.0);
-    if (_editState.flippedV) m.scale(1.0, -1.0, 1.0);
+    if (_editState.flippedH) m.scaleByDouble(-1.0, 1.0, 1.0, 1.0);
+    if (_editState.flippedV) m.scaleByDouble(1.0, -1.0, 1.0, 1.0);
     return m;
   }
 
@@ -89,8 +95,9 @@ final class _ImageViewerWindowPageState extends State<ImageViewerWindowPage> {
     // knows we're done.
     if (!_editState.hasEdits) {
       try {
-        final mainWindow = WindowController.fromWindowId('0');
-        await mainWindow.invokeMethod('imageEdited', {
+        final callerWindow =
+            WindowController.fromWindowId(widget.callerWindowId);
+        await callerWindow.invokeMethod('imageEdited', {
           'originalPath': widget.imagePath,
           'newPath': widget.imagePath,
         });
@@ -106,10 +113,11 @@ final class _ImageViewerWindowPageState extends State<ImageViewerWindowPage> {
         state: _editState,
       );
 
-      // Notify the parent window
+      // Notify the caller window
       try {
-        final mainWindow = WindowController.fromWindowId('0');
-        await mainWindow.invokeMethod('imageEdited', {
+        final callerWindow =
+            WindowController.fromWindowId(widget.callerWindowId);
+        await callerWindow.invokeMethod('imageEdited', {
           'originalPath': widget.imagePath,
           'newPath': newPath,
         });
@@ -158,7 +166,7 @@ final class _ImageViewerWindowPageState extends State<ImageViewerWindowPage> {
                           ? Image.memory(
                               _imageBytes!,
                               fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Center(
+                              errorBuilder: (_, _, _) => const Center(
                                 child: Text(
                                   '无法加载图片',
                                   style: TextStyle(color: Colors.white70),

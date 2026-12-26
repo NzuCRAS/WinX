@@ -40,6 +40,7 @@ final class HistoryEntry {
     final id = json['threadId'];
     if (id is! int) return null;
     final at = DateTime.tryParse((json['visitedAt'] as String?) ?? '');
+    if (at == null) return null;
     final postTime = DateTime.tryParse((json['postTime'] as String?) ?? '');
     final replyCount = json['replyCount'];
     return HistoryEntry(
@@ -51,7 +52,7 @@ final class HistoryEntry {
       replyCount: replyCount is int ? replyCount : null,
       thumbImageUrl: json['thumbImageUrl'] as String?,
       content: json['content'] as String?,
-      visitedAt: at ?? DateTime.now(),
+      visitedAt: at,
     );
   }
 }
@@ -95,6 +96,13 @@ final class HistoryStore {
 
   Future<void> remove(int threadId) async {
   await PerfLog.time('history.remove', () => _db.deleteHistory(threadId));
+  }
+
+  Future<void> removeMany(List<int> threadIds) async {
+    await PerfLog.time(
+      'history.removeMany',
+      () => _db.deleteHistoryMany(threadIds),
+    );
   }
 
   Future<void> clear() async {

@@ -10,6 +10,7 @@ import 'font_config.dart';
 /// forward-compatible migrations.
 final class AppSettings {
   static const int currentVersion = 2;
+  static const Object _unset = Object();
 
   final int version;
 
@@ -42,6 +43,12 @@ final class AppSettings {
   /// e.g. {"back": "Escape", "send": "Control+Enter"}
   final Map<String, String> shortcuts;
 
+  // ── Sidebar ──
+  final double? sidebarWidth;
+
+  // ── Thread view ──
+  final double? threadLeftMargin;
+
   // ── Update ──
   final bool autoCheckUpdate;
   final DateTime? lastUpdateCheckAt;
@@ -61,6 +68,8 @@ final class AppSettings {
     this.databaseDirectory,
     this.downloadDirectory,
     this.shortcuts = const {'back': 'Escape'},
+    this.sidebarWidth,
+    this.threadLeftMargin,
     this.autoCheckUpdate = true,
     this.lastUpdateCheckAt,
   });
@@ -77,11 +86,13 @@ final class AppSettings {
     int? previewMaxLines,
     bool? enableDebugLog,
     int? threadCacheTtlMinutes,
-    String? databaseDirectory,
-    String? downloadDirectory,
+    Object? databaseDirectory = _unset,
+    Object? downloadDirectory = _unset,
     Map<String, String>? shortcuts,
+    Object? sidebarWidth = _unset,
+    Object? threadLeftMargin = _unset,
     bool? autoCheckUpdate,
-    DateTime? lastUpdateCheckAt,
+    Object? lastUpdateCheckAt = _unset,
   }) =>
       AppSettings(
         version: version ?? this.version,
@@ -95,11 +106,23 @@ final class AppSettings {
         previewMaxLines: previewMaxLines ?? this.previewMaxLines,
         enableDebugLog: enableDebugLog ?? this.enableDebugLog,
         threadCacheTtlMinutes: threadCacheTtlMinutes ?? this.threadCacheTtlMinutes,
-        databaseDirectory: databaseDirectory ?? this.databaseDirectory,
-        downloadDirectory: downloadDirectory ?? this.downloadDirectory,
+        databaseDirectory: identical(databaseDirectory, _unset)
+            ? this.databaseDirectory
+            : databaseDirectory as String?,
+        downloadDirectory: identical(downloadDirectory, _unset)
+            ? this.downloadDirectory
+            : downloadDirectory as String?,
         shortcuts: shortcuts ?? this.shortcuts,
+        sidebarWidth: identical(sidebarWidth, _unset)
+            ? this.sidebarWidth
+            : sidebarWidth as double?,
+        threadLeftMargin: identical(threadLeftMargin, _unset)
+            ? this.threadLeftMargin
+            : threadLeftMargin as double?,
         autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
-        lastUpdateCheckAt: lastUpdateCheckAt ?? this.lastUpdateCheckAt,
+        lastUpdateCheckAt: identical(lastUpdateCheckAt, _unset)
+            ? this.lastUpdateCheckAt
+            : lastUpdateCheckAt as DateTime?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -121,6 +144,8 @@ final class AppSettings {
         'databaseDirectory': databaseDirectory,
         'downloadDirectory': downloadDirectory,
         'shortcuts': shortcuts,
+        'sidebarWidth': sidebarWidth,
+        'threadLeftMargin': threadLeftMargin,
         'autoCheckUpdate': autoCheckUpdate,
         'lastUpdateCheckAt': lastUpdateCheckAt?.millisecondsSinceEpoch,
       };
@@ -154,6 +179,8 @@ final class AppSettings {
       shortcuts: (json['shortcuts'] as Map<String, dynamic>?)
               ?.map((k, v) => MapEntry(k, v.toString())) ??
           const {'back': 'Escape'},
+      sidebarWidth: (json['sidebarWidth'] as num?)?.toDouble(),
+      threadLeftMargin: (json['threadLeftMargin'] as num?)?.toDouble(),
       autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
       lastUpdateCheckAt: json['lastUpdateCheckAt'] == null
           ? null

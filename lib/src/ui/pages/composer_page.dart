@@ -421,8 +421,11 @@ final class _ComposerPageState extends State<ComposerPage> {
       await Future.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
 
+      if (!mounted) return;
+      final nav = Navigator.of(context);
       await _clearDraft();
-      Navigator.of(context).pop(true);
+      if (!mounted) return;
+      nav.pop(true);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -472,8 +475,9 @@ final class _ComposerPageState extends State<ComposerPage> {
         onCancel: _posting
             ? null
             : () async {
+                final nav = Navigator.of(this.context);
                 await _saveDraftNow();
-                if (mounted) Navigator.of(context).pop(false);
+                if (mounted) nav.pop(false);
               },
         actions: [
         TextButton(
@@ -481,7 +485,7 @@ final class _ComposerPageState extends State<ComposerPage> {
               ? null
               : () async {
                   await _saveDraftNow();
-                  if (context.mounted) Navigator.of(context).pop(false);
+                  if (mounted) Navigator.of(this.context).pop(false);
                 },
           child: const Text('取消'),
         ),
@@ -510,8 +514,9 @@ final class _ComposerPageState extends State<ComposerPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      key: ValueKey(_selectedPostCookieSlotId),
                       isExpanded: true,
-                      value: _selectedPostCookieSlotId,
+                      initialValue: _selectedPostCookieSlotId,
                       items: slotItems
                           .map(
                             (s) => DropdownMenuItem(
@@ -970,8 +975,7 @@ final class _DraggableScalableDialogState extends State<_DraggableScalableDialog
         shortcuts: {
           const SingleActivator(LogicalKeyboardKey.enter, control: true):
               const _SendIntent(),
-          if (backShortcut != null)
-            backShortcut: const _CancelIntent(),
+          ?backShortcut: const _CancelIntent(),
         },
         child: Focus(
           autofocus: true,
@@ -1249,7 +1253,7 @@ final class _ImagePreviewCardState extends State<_ImagePreviewCard> {
     final cs = Theme.of(context).colorScheme;
 
     final meta = <String>[];
-    if (_w != null && _h != null) meta.add('${_w}×${_h}');
+    if (_w != null && _h != null) meta.add('$_w×$_h');
     if (_bytes != null) meta.add(_formatBytes(_bytes!));
 
     return Material(

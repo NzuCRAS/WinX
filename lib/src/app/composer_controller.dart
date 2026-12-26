@@ -100,6 +100,7 @@ final class ComposerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopWindowAliveCheck();
     titleCtrl.removeListener(_onDraftRelevantChanged);
     contentCtrl.removeListener(_onDraftRelevantChanged);
     titleCtrl.dispose();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:xdnmb_api/xdnmb_api.dart';
 
 import '../../data/post_history_store.dart';
 import '../../app/app_state.dart';
@@ -113,7 +114,7 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
         threadIsAdmin: mainPost.isAdmin,
         threadPostTime: mainPost.postTime,
         threadReplyCount: mainPost.replyCount,
-  threadThumbImageUrl: null,
+        threadThumbImageUrl: mainPost.thumbImageUrl,
         threadContent: mainPost.content,
       );
       _threadHeadCache[tid] = filled;
@@ -127,9 +128,10 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
   Future<void> _showDebugDump() async {
     final text = await _store.debugDump();
     if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('发言历史（调试导出）'),
         content: SizedBox(
           width: 520,
@@ -141,16 +143,17 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
           TextButton(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: text));
-              if (!context.mounted) return;
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(this.context).showSnackBar(
+              if (!dialogContext.mounted) return;
+              Navigator.of(dialogContext).pop();
+              if (!mounted) return;
+              messenger.showSnackBar(
                 const SnackBar(content: Text('已复制到剪贴板')),
               );
             },
             child: const Text('复制并关闭'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('关闭'),
           ),
         ],
@@ -523,6 +526,10 @@ final class _PostHistoryPageState extends State<PostHistoryPage> {
                         ),
                       ),
                     );
+                  },
+                  onSecondaryTap: () {
+                    // ignore: discarded_futures
+                    _confirmRemoveAt(storeIndex, e);
                   },
                   onLongPress: () {
                     // ignore: discarded_futures

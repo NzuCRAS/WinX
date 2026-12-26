@@ -54,6 +54,35 @@ final class ShortcutSettingsPage extends StatefulWidget {
 
 final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
   String? _recordingAction;
+  bool _handlerRegistered = false;
+
+  static final Set<LogicalKeyboardKey> _modifierKeys = {
+    LogicalKeyboardKey.control,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.shift,
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.alt,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.meta,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
+
+  @override
+  void dispose() {
+    _unregisterHandler();
+    super.dispose();
+  }
+
+  void _unregisterHandler() {
+    if (_handlerRegistered) {
+      HardwareKeyboard.instance.removeHandler(_onKeyEvent);
+      _handlerRegistered = false;
+    }
+  }
 
   static const _actions = [
     (
@@ -146,13 +175,16 @@ final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
 
   void _startRecording(String actionId) {
     setState(() => _recordingAction = actionId);
-    // Listen for the next key down event.
-    HardwareKeyboard.instance.addHandler(_onKeyEvent);
+    if (!_handlerRegistered) {
+      HardwareKeyboard.instance.addHandler(_onKeyEvent);
+      _handlerRegistered = true;
+    }
   }
 
   bool _onKeyEvent(KeyEvent event) {
     if (_recordingAction == null) return false;
     if (event is! KeyDownEvent) return false;
+    if (_modifierKeys.contains(event.logicalKey)) return true;
 
     final parts = <String>[];
     if (HardwareKeyboard.instance.isControlPressed) parts.add('Control');
@@ -162,11 +194,13 @@ final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
     parts.add(event.logicalKey.keyLabel);
 
     final combo = parts.join('+');
-    final settings = context.read<SettingsController>();
-    settings.setShortcut(_recordingAction!, combo);
+    final actionId = _recordingAction!;
+    _unregisterHandler();
+    if (!mounted) return true;
 
+    final settings = context.read<SettingsController>();
+    settings.setShortcut(actionId, combo);
     setState(() => _recordingAction = null);
-    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     return true;
   }
 }

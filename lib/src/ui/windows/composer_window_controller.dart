@@ -31,6 +31,7 @@ final class WindowComposerController extends ChangeNotifier {
   }
 
   _ComposerMode? _mode;
+  String windowId = '0';
   int? forumId;
   String? forumName;
   int? mainPostId;

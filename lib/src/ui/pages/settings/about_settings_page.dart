@@ -144,12 +144,14 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
   }
 
   Future<void> _handleCheckUpdate(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _pendingUpdate = null);
     final info = await _updateService.checkForUpdate();
     if (!mounted) return;
     setState(() => _pendingUpdate = info);
 
     if (info != null) {
+      if (!context.mounted) return;
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -168,7 +170,7 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
                   const SizedBox(height: 16),
                   Text(
                     '大小：${(info.size / 1024 / 1024).toStringAsFixed(1)} MB',
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -186,27 +188,30 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
           ],
         ),
       );
-      if (ok == true && mounted) await _handleInstallUpdate(context);
+      if (ok == true && mounted && context.mounted) {
+        await _handleInstallUpdate(context);
+      }
     } else if (_updateService.status == UpdateStatus.idle) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('已是最新版本')),
       );
     }
   }
 
   Future<void> _handleInstallUpdate(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
     final info = _pendingUpdate;
     if (info == null) return;
     final zipPath = await _updateService.downloadUpdate(info);
     if (zipPath == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('下载失败：${_updateService.statusMessage}')),
       );
       return;
     }
-    if (!mounted) return;
+    if (!mounted || !context.mounted) return;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

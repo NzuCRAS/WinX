@@ -13,6 +13,7 @@ import '../../data/cookie_store.dart';
 import '../../data/post_history_store.dart';
 import '../widgets/advanced_dice.dart';
 import '../widgets/composer_editor.dart';
+import '../widgets/composer_panel.dart' show computeReplyPageFromCount;
 import 'composer_window_controller.dart';
 import 'image_viewer_window_helper.dart';
 
@@ -257,7 +258,6 @@ final class _StatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<WindowComposerController>();
-    final cookie = context.watch<CookieController>();
     final cs = Theme.of(context).colorScheme;
 
     return Container(
@@ -399,6 +399,7 @@ final class _StatusBar extends StatelessWidget {
         }
       }
 
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('发送成功')));
 
@@ -419,7 +420,7 @@ final class _StatusBar extends StatelessWidget {
       if (isReply && mainPostId != null) {
         try {
           final rc = threadHead?.mainPost.replyCount ?? 0;
-          final lastPage = rc ~/ 19 + 1;
+          final lastPage = computeReplyPageFromCount(rc);
           replyPage = lastPage;
           final lastThread = await app.repo
               .getThreadPage(mainPostId, lastPage, forceRefresh: true);
@@ -476,6 +477,7 @@ final class _StatusBar extends StatelessWidget {
 
       await windowManager.close();
     } catch (e) {
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('发送失败：$e')));
     } finally {
@@ -547,7 +549,10 @@ final class _ImagePreview extends StatelessWidget {
       child: Row(
         children: [
           InkWell(
-            onTap: () => openImageEditorWindow(path),
+            onTap: () => openImageEditorWindow(
+              path,
+              callerWindowId: context.read<WindowComposerController>().windowId,
+            ),
             borderRadius: BorderRadius.circular(6),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(6),
@@ -556,7 +561,7 @@ final class _ImagePreview extends StatelessWidget {
                 width: 48,
                 height: 48,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
               ),
             ),
           ),

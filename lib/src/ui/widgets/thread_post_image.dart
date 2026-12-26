@@ -48,21 +48,38 @@ final class ThreadPostImage extends StatelessWidget {
 
     if (targetPath == null || targetPath.isEmpty) return;
 
+    final client = http.Client();
+    IOSink? sink;
+    final outFile = File(targetPath);
     try {
-      final request = await http.Client().send(http.Request('GET', Uri.parse(url)));
+      final request = await client
+          .send(http.Request('GET', Uri.parse(url)))
+          .timeout(const Duration(seconds: 30));
       if (request.statusCode != 200) {
         throw Exception('HTTP ${request.statusCode}');
       }
-      await request.stream.pipe(File(targetPath).openWrite());
+      sink = outFile.openWrite();
+      await request.stream.pipe(sink).timeout(const Duration(seconds: 30));
+      sink = null;
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('已保存至: $targetPath')));
       }
     } catch (e) {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } catch (_) {}
+      }
+      try {
+        if (await outFile.exists()) await outFile.delete();
+      } catch (_) {}
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('保存失败：$e')));
       }
+    } finally {
+      client.close();
     }
   }
 

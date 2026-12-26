@@ -6,7 +6,7 @@ import 'package:image/image.dart' as img;
 /// Generate Windows ICO from a PNG file.
 ///
 /// Usage:
-///   dart run tool/generate_windows_ico.dart <input.png> <output.ico>
+///   `dart run tool/generate_windows_ico.dart <input.png> <output.ico>`
 ///
 /// This creates a multi-size ICO containing:
 /// 16, 24, 32, 48, 64, 128, 256.

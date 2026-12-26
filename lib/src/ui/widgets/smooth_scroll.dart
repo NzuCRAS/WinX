@@ -12,6 +12,16 @@ import 'package:flutter/material.dart';
 class SmoothScrollPosition extends ScrollPositionWithSingleContext {
   Timer? _debounce;
   double _pendingDelta = 0;
+  bool _smoothEnabled = true;
+
+  bool get smoothEnabled => _smoothEnabled;
+  set smoothEnabled(bool value) {
+    _smoothEnabled = value;
+    if (!value) {
+      _debounce?.cancel();
+      _pendingDelta = 0;
+    }
+  }
 
   SmoothScrollPosition({
     required super.physics,
@@ -20,15 +30,21 @@ class SmoothScrollPosition extends ScrollPositionWithSingleContext {
     super.keepScrollOffset,
     super.oldPosition,
     super.debugLabel,
-  });
+    bool smoothEnabled = true,
+  }) : _smoothEnabled = smoothEnabled;
 
   @override
   void pointerScroll(double delta) {
+    if (!_smoothEnabled) return;
     _debounce?.cancel();
     _pendingDelta += delta;
 
     // Batch rapid wheel events into a single animated scroll.
     _debounce = Timer(const Duration(milliseconds: 16), () {
+      if (!_smoothEnabled) {
+        _pendingDelta = 0;
+        return;
+      }
       if (!hasPixels || !hasContentDimensions) return;
 
       final totalDelta = _pendingDelta;
@@ -56,33 +72,6 @@ class SmoothScrollPosition extends ScrollPositionWithSingleContext {
   }
 
   @override
-  Future<void> moveTo(
-    double to, {
-    Duration? duration,
-    Curve? curve,
-    bool? clamp,
-  }) {
-    // Programmatic scrolls with Duration.zero (e.g. jumpTo) also benefit
-    // from a short animation when they come from user gestures.
-    if (duration == null || duration == Duration.zero) {
-      final distance = (to - pixels).abs();
-      final ms = (distance * 1.2).clamp(50, 250).round();
-      return super.moveTo(
-        to,
-        duration: Duration(milliseconds: ms),
-        curve: Curves.easeOutCubic,
-        clamp: clamp ?? true,
-      );
-    }
-    return super.moveTo(
-      to,
-      duration: duration,
-      curve: curve,
-      clamp: clamp,
-    );
-  }
-
-  @override
   void dispose() {
     _debounce?.cancel();
     super.dispose();
@@ -94,11 +83,23 @@ class SmoothScrollPosition extends ScrollPositionWithSingleContext {
 ///
 /// Drop-in replacement for [ScrollController]; no other code changes needed.
 class SmoothScrollController extends ScrollController {
+  bool _smoothEnabled = true;
+
   SmoothScrollController({
     super.initialScrollOffset,
     super.keepScrollOffset,
     super.debugLabel,
   });
+
+  bool get smoothEnabled => _smoothEnabled;
+  set smoothEnabled(bool value) {
+    _smoothEnabled = value;
+    for (final pos in positions) {
+      if (pos is SmoothScrollPosition) {
+        pos.smoothEnabled = value;
+      }
+    }
+  }
 
   @override
   ScrollPosition createScrollPosition(
@@ -113,6 +114,7 @@ class SmoothScrollController extends ScrollController {
       keepScrollOffset: keepScrollOffset,
       oldPosition: oldPosition,
       debugLabel: debugLabel,
+      smoothEnabled: _smoothEnabled,
     );
   }
 }

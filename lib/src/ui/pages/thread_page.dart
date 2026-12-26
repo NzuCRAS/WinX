@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:xdnmb_api/xdnmb_api.dart' as api;
@@ -73,12 +74,16 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   // Standard ListView scroll controller with smooth wheel support.
   final SmoothScrollController _scrollController = SmoothScrollController();
 
-  // Keys for each post so we can jump to a specific post via
-  // Scrollable.ensureVisible.
-  final List<GlobalKey> _postKeys = [];
+  // Keys keyed by postId so prepending previous pages never shifts keys.
+  final Map<int, GlobalKey> _postKeysById = {};
+
+  GlobalKey _keyForPost(int postId) =>
+      _postKeysById.putIfAbsent(postId, GlobalKey.new);
 
   bool _refreshCancelled = false;
   Timer? _refreshTimeoutTimer;
+
+  double _threadLeftMargin = 0;
   ScaffoldMessengerState? _scaffoldMessenger;
 
   // True while [_loadSurroundingPages] is running. Used to defer
@@ -172,6 +177,12 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     _composerRef = composer;
     composer.refreshSignal.addListener(_onRefreshSignal);
 
+    // Load saved left margin for thread view.
+    final savedMargin = context.read<SettingsController>().threadLeftMargin;
+    if (savedMargin != null) {
+      _threadLeftMargin = savedMargin.clamp(0.0, 600.0);
+    }
+
     // If caller already knows the page (e.g. from post history), use it
     // directly and skip all probing.
     if (initialPage != null && initialPage > 0) {
@@ -213,9 +224,37 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   }
 
   void _onRefreshSignal() {
-    if (mounted) {
-      _loadPage(1,
+    if (!mounted) return;
+    // ignore: discarded_futures
+    _refreshToLastPage();
+  }
+
+  Future<void> _refreshToLastPage() async {
+    if (!mounted) return;
+    if (_posts.isNotEmpty) {
+      final maxPage = _extractMaxPage(_posts.first) ?? _maxPageHint;
+      final targetPage = maxPage ?? _page;
+      await _loadPage(targetPage,
           direction: _LoadDirection.refresh, forceRefresh: true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_scrollController.hasClients) return;
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    } else {
+      await _loadPage(1,
+          direction: _LoadDirection.refresh, forceRefresh: true);
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
     }
   }
 
@@ -345,8 +384,9 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     final scrollableBox = scrollableContext?.findRenderObject() as RenderBox?;
     final scrollableDy = scrollableBox?.localToGlobal(Offset.zero).dy ?? 0;
 
-    for (var i = 0; i < _posts.length && i < _postKeys.length; i++) {
-      final context = _postKeys[i].currentContext;
+    for (var i = 0; i < _posts.length; i++) {
+      final key = _postKeysById[_posts[i].id];
+      final context = key?.currentContext;
       if (context == null) continue;
       final box = context.findRenderObject() as RenderBox?;
       if (box == null) continue;
@@ -417,6 +457,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     _flushCursorOnExit();
 
     _scrollController.dispose();
+    _searchController.dispose();
 
     _saveTimer?.cancel();
     _saveTimer = null;
@@ -435,28 +476,31 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     int postId, {
     required double alignment,
     required bool flash,
+    int attempt = 0,
   }) {
     final idx = _posts.indexWhere((p) => p.id == postId);
     if (idx < 0) {
       PerfLog.log('thread.scroll.miss postId=$postId posts=${_posts.length}');
+      _scrollController.smoothEnabled = true;
       return;
     }
 
-    // Ensure the key exists.
-    while (_postKeys.length <= idx) {
-      _postKeys.add(GlobalKey());
-    }
-
-    final context = _postKeys[idx].currentContext;
+    _scrollController.smoothEnabled = false;
+    final context = _keyForPost(postId).currentContext;
     if (context != null) {
       // Target is already built — scroll directly.
-      _doEnsureVisible(context, postId: postId, flash: flash);
+      _doEnsureVisible(
+        context,
+        postId: postId,
+        alignment: alignment,
+        flash: flash,
+      );
       return;
     }
 
     // Target not built yet (ListView lazily loads off-screen items).
     // Jump to an estimated offset so the target enters the viewport,
-    // then retry ensureVisible after the next frame.
+    // then retry ensureVisible after the next frame (up to 3 attempts).
     if (_scrollController.hasClients) {
       final pos = _scrollController.position;
       final totalExtent = pos.maxScrollExtent + pos.viewportDimension;
@@ -472,13 +516,24 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     // Retry after the frame so the target widget gets built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final retryIdx = _posts.indexWhere((p) => p.id == postId);
-      if (retryIdx < 0 || retryIdx >= _postKeys.length) return;
-      final retryContext = _postKeys[retryIdx].currentContext;
+      final retryContext = _postKeysById[postId]?.currentContext;
       if (retryContext != null) {
-        _doEnsureVisible(retryContext, postId: postId, flash: flash);
+        _doEnsureVisible(
+          retryContext,
+          postId: postId,
+          alignment: alignment,
+          flash: flash,
+        );
+      } else if (attempt < 2) {
+        _scrollToPostId(
+          postId,
+          alignment: alignment,
+          flash: flash,
+          attempt: attempt + 1,
+        );
       } else {
         // Still not built — give up and reveal content.
+        _scrollController.smoothEnabled = true;
         if (_hideContentUntilJump) {
           setState(() => _hideContentUntilJump = false);
           _cancelJumpTimeout();
@@ -491,14 +546,20 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   void _doEnsureVisible(
     BuildContext context, {
     required int postId,
+    required double alignment,
     required bool flash,
   }) {
-    Scrollable.ensureVisible(
+    final fut = Scrollable.ensureVisible(
       context,
-      alignment: 0.0,
+      alignment: alignment.clamp(0.0, 1.0),
       duration: const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
     );
+    fut.whenComplete(() {
+      if (mounted) {
+        _scrollController.smoothEnabled = true;
+      }
+    });
 
     if (_hideContentUntilJump) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -653,15 +714,16 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
 
     final settings = context.read<SettingsController>();
     if (!settings.autoLoadOnScroll || _loadingPage) return;
+    final preloadDist = settings.threadPreloadDistance;
 
     // ---- Auto-load previous page when near top ----
-    if (_hasPreviousPage && pos.pixels <= pos.minScrollExtent + 100) {
+    if (_hasPreviousPage && pos.pixels <= pos.minScrollExtent + preloadDist) {
       _loadPreviousPage();
       return;
     }
 
     // ---- Auto-load next page when near bottom ----
-    if (_hasMore && pos.pixels >= pos.maxScrollExtent - 100) {
+    if (_hasMore && pos.pixels >= pos.maxScrollExtent - preloadDist) {
       _loadNextPage();
     }
   }
@@ -695,8 +757,29 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
 
     // Record scroll anchor before prepend so we can restore visual position.
     double? anchorPixel;
+    double? anchorTotalExtent;
+    int? anchorPostId;
+    double? anchorRelativeTop;
     if (direction == _LoadDirection.prepend && _scrollController.hasClients) {
-      anchorPixel = _scrollController.position.pixels;
+      final pos = _scrollController.position;
+      anchorPixel = pos.pixels;
+      anchorTotalExtent = pos.maxScrollExtent + pos.viewportDimension;
+      final scrollableBox =
+          pos.context.notificationContext?.findRenderObject() as RenderBox?;
+      final scrollableDy = scrollableBox?.localToGlobal(Offset.zero).dy ?? 0;
+      for (final p in _posts) {
+        final ctx = _postKeysById[p.id]?.currentContext;
+        if (ctx == null) continue;
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box == null) continue;
+        final relTop = box.localToGlobal(Offset.zero).dy - scrollableDy;
+        final relBottom = relTop + box.size.height;
+        if (relBottom > 0 && relTop < pos.viewportDimension) {
+          anchorPostId = p.id;
+          anchorRelativeTop = relTop;
+          break;
+        }
+      }
     }
 
     setState(() {
@@ -736,7 +819,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
       if (!mounted) return true;
 
       _poUserHash ??= thread.mainPost.userHash;
-      _maxPageHint ??= _extractMaxPage(thread.mainPost);
+      _maxPageHint = _extractMaxPage(thread.mainPost) ?? _maxPageHint;
 
       final beforeCount = _posts.length;
       setState(() {
@@ -748,6 +831,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
           _loadedMinReplyPage = page;
           _loadedMaxReplyPage = page;
           _postIdToPage.clear();
+          _postKeysById.clear();
         } else if (direction == _LoadDirection.append) {
           final existingIds = _posts.map((p) => p.id).toSet();
           final newReplies = thread.replies
@@ -757,7 +841,11 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
           _loadedMaxReplyPage = page;
         } else if (direction == _LoadDirection.prepend) {
           // Insert after mainPost (index 1).
-          _posts.insertAll(1, thread.replies);
+          final existingIds = _posts.map((p) => p.id).toSet();
+          final newReplies = thread.replies
+              .where((r) => !existingIds.contains(r.id))
+              .toList();
+          _posts.insertAll(1, newReplies);
           _loadedMinReplyPage = page;
         }
         // Record exact page mapping for every loaded reply.
@@ -791,20 +879,51 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
       }
 
       // Restore scroll position after prepend (content shifts down).
-      if (direction == _LoadDirection.prepend && anchorPixel != null && adjustScroll) {
-        final insertedCount = thread.replies.length;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          if (!_scrollController.hasClients) return;
-          // Approximate: shift the scroll offset by the estimated height of
-          // the inserted items so the viewport appears to stay in place.
-          final viewportHeight = _scrollController.position.viewportDimension;
-          final avgItemHeight = _posts.isEmpty
-              ? 100.0
-              : viewportHeight / (_posts.length / (insertedCount + 1));
-          final estimatedInsertedHeight = insertedCount * avgItemHeight;
-          _scrollController.jumpTo(anchorPixel! + estimatedInsertedHeight);
-        });
+      if (direction == _LoadDirection.prepend &&
+          anchorPixel != null &&
+          adjustScroll) {
+        final insertedCount = _posts.length - beforeCount;
+        if (insertedCount > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (!_scrollController.hasClients) return;
+            final pos = _scrollController.position;
+            final prevSmooth = _scrollController.smoothEnabled;
+            _scrollController.smoothEnabled = false;
+            try {
+              if (anchorPostId != null && anchorRelativeTop != null) {
+                final ctx = _postKeysById[anchorPostId]?.currentContext;
+                final scrollableBox = pos.context.notificationContext
+                    ?.findRenderObject() as RenderBox?;
+                if (ctx != null && scrollableBox != null) {
+                  final box = ctx.findRenderObject() as RenderBox?;
+                  if (box != null) {
+                    final scrollableDy =
+                        scrollableBox.localToGlobal(Offset.zero).dy;
+                    final currentRelTop =
+                        box.localToGlobal(Offset.zero).dy - scrollableDy;
+                    final delta = currentRelTop - anchorRelativeTop;
+                    final target = (pos.pixels + delta)
+                        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+                    _scrollController.jumpTo(target);
+                    return;
+                  }
+                }
+              }
+              // Fallback: estimate inserted height from previous totalExtent.
+              final avgItemHeight =
+                  (anchorTotalExtent != null && beforeCount > 0)
+                      ? anchorTotalExtent / beforeCount
+                      : 100.0;
+              final estimatedInsertedHeight = insertedCount * avgItemHeight;
+              final target = (anchorPixel! + estimatedInsertedHeight)
+                  .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+              _scrollController.jumpTo(target);
+            } finally {
+              _scrollController.smoothEnabled = prevSmooth;
+            }
+          });
+        }
       }
 
       // ---- Adjacent page prefetch (best-effort) ----
@@ -1170,15 +1289,9 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
 
   void _scrollToMatch(int matchIndex) {
     final postIndex = _searchMatches[matchIndex];
-    if (postIndex >= _postKeys.length) return;
-    final context = _postKeys[postIndex].currentContext;
-    if (context == null) return;
-    Scrollable.ensureVisible(
-      context,
-      alignment: 0.15,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOutCubic,
-    );
+    if (postIndex < 0 || postIndex >= _posts.length) return;
+    final postId = _posts[postIndex].id;
+    _scrollToPostId(postId, alignment: 0.15, flash: false);
   }
 
   @override
@@ -1190,8 +1303,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
 
     return Shortcuts(
       shortcuts: {
-        if (backShortcut != null)
-          backShortcut: const BackIntent(),
+        ?backShortcut: const BackIntent(),
       },
       child: Actions(
         actions: {
@@ -1272,9 +1384,10 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
 
                     _refreshCancelled = false;
                     _refreshTimeoutTimer?.cancel();
+                    final messenger = ScaffoldMessenger.of(context);
 
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      messenger.showSnackBar(
                         const SnackBar(
                           content: Text('正在刷新…'),
                           duration: Duration(days: 1),
@@ -1288,8 +1401,8 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                         if (!mounted) return;
                         _refreshCancelled = true;
                         setState(() => _loadingPage = false);
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.hideCurrentSnackBar();
+                        messenger.showSnackBar(
                           const SnackBar(
                             content: Text('刷新超时，请检查网络连接'),
                             duration: Duration(seconds: 2),
@@ -1298,7 +1411,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                       },
                     );
 
-                    var page = (_loadedMaxReplyPage ?? 1) + 1;
+                    var page = _loadedMaxReplyPage ?? 1;
                     var loadedNew = false;
                     while (mounted && page <= 200) {
                       final beforeCount = _posts.length;
@@ -1315,8 +1428,8 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                     _refreshTimeoutTimer = null;
 
                     if (mounted && !_refreshCancelled) {
-                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      messenger.hideCurrentSnackBar();
+                      messenger.showSnackBar(
                         SnackBar(
                           content: Text(loadedNew ? '刷新完成' : '已是最新内容'),
                           duration: const Duration(seconds: 1),
@@ -1334,6 +1447,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                       ? null
                       : () async {
                           setState(() => _subWorking = true);
+                          final messenger = ScaffoldMessenger.of(context);
                           try {
                             final repo = context.read<AppState>().repo;
                             final feedId = await _subStore.readFeedId();
@@ -1341,14 +1455,14 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                             // 尝试添加；若已订阅则删除。
                             try {
                               await repo.addFeed(feedId, widget.mainPostId);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              if (!mounted) return;
+                              messenger.showSnackBar(
                                 SnackBar(content: Text('订阅成功（ID=$feedId）')),
                               );
                             } catch (_) {
                               await repo.deleteFeed(feedId, widget.mainPostId);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              if (!mounted) return;
+                              messenger.showSnackBar(
                                 SnackBar(content: Text('已取消订阅（ID=$feedId）')),
                               );
                             }
@@ -1499,70 +1613,80 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                                       ],
                                     ),
                                   )
-                                : NotificationListener<ScrollNotification>(
-                                    onNotification: (n) {
-                                      if (n is ScrollUpdateNotification ||
-                                          n is UserScrollNotification) {
-                                        _onScroll();
-                                      }
-                                      return false;
-                                    },
-                                    child: SmoothWheelInterceptor(
-                                      controller: _scrollController,
-                                      child: Scrollbar(
-                                        controller: _scrollController,
-                                        child: ListView.builder(
-                                          controller: _scrollController,
-                                          itemCount: _posts.length +
-                                              1 +
-                                              (_showTopLoader ? 1 : 0),
-                                          itemBuilder: (context, index) {
-                                            // Top loader inserted before mainPost.
-                                            if (_showTopLoader && index == 0) {
-                                              return Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  _buildTopLoader(context),
-                                                  const Divider(height: 1),
-                                                ],
-                                              );
+                                : Row(
+                                    children: [
+                                      SizedBox(width: _threadLeftMargin),
+                                      _ThreadLeftDivider(
+                                        margin: _threadLeftMargin,
+                                        maxMargin: constraints.maxWidth * 0.4,
+                                        onMarginChanged: (w) {
+                                          setState(() => _threadLeftMargin = w);
+                                          // ignore: discarded_futures
+                                          context.read<SettingsController>().setThreadLeftMargin(w);
+                                        },
+                                      ),
+                                      Expanded(
+                                        child: NotificationListener<ScrollNotification>(
+                                          onNotification: (n) {
+                                            if (n is ScrollUpdateNotification ||
+                                                n is UserScrollNotification) {
+                                              _onScroll();
                                             }
-                                            final adjustedIndex =
-                                                _showTopLoader ? index - 1 : index;
-                                            if (adjustedIndex == _posts.length) {
-                                              return _buildListFooter(context);
-                                            }
-                                            final p = _posts[adjustedIndex];
-                                            while (_postKeys.length <= adjustedIndex) {
-                                              _postKeys.add(GlobalKey());
-                                            }
-                                            return Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                AnimatedListItem(
-                                                  index: adjustedIndex,
-                                                  child: ThreadPostItem(
-                                                    key: _postKeys[adjustedIndex],
-                                                    post: p,
-                                                    index: adjustedIndex,
-                                                    poUserHash: _poUserHash,
-                                                    flashPostId: _flashingPostId,
-                                                    flashPhase: _flashPhase,
-                                                    onReply: () => _replyToPost(p.id),
-                                                    isSearchMatch: _searchMatches
-                                                        .contains(adjustedIndex),
-                                                    inThreadPostIds: _inThreadPostIds,
-                                                    onRefInThread: _onRefInThread,
-                                                  ),
-                                                ),
-                                                const Divider(height: 1),
-                                              ],
-                                            );
+                                            return false;
                                           },
+                                          child: Scrollbar(
+                                            controller: _scrollController,
+                                            child: ListView.builder(
+                                              controller: _scrollController,
+                                              itemCount: _posts.length +
+                                                  1 +
+                                                  (_showTopLoader ? 1 : 0),
+                                              itemBuilder: (context, index) {
+                                                // Top loader inserted before mainPost.
+                                                if (_showTopLoader && index == 0) {
+                                                  return Column(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      _buildTopLoader(context),
+                                                      const Divider(height: 1),
+                                                    ],
+                                                  );
+                                                }
+                                                final adjustedIndex =
+                                                    _showTopLoader ? index - 1 : index;
+                                                if (adjustedIndex == _posts.length) {
+                                                  return _buildListFooter(context);
+                                                }
+                                                final p = _posts[adjustedIndex];
+                                                return Column(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    AnimatedListItem(
+                                                      index: adjustedIndex,
+                                                      child: ThreadPostItem(
+                                                        key: _keyForPost(p.id),
+                                                        post: p,
+                                                        index: adjustedIndex,
+                                                        poUserHash: _poUserHash,
+                                                        flashPostId: _flashingPostId,
+                                                        flashPhase: _flashPhase,
+                                                        onReply: () => _replyToPost(p.id),
+                                                        isSearchMatch: _searchMatches
+                                                            .contains(adjustedIndex),
+                                                        inThreadPostIds: _inThreadPostIds,
+                                                        onRefInThread: _onRefInThread,
+                                                      ),
+                                                    ),
+                                                    const Divider(height: 1),
+                                                  ],
+                                                );
+                                              },
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
+                              ],
+                            ),
                     // 无缝跳转遮罩层
                     if (!_loading && _error == null && _hideContentUntilJump)
                       Positioned.fill(
@@ -1611,37 +1735,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                     );
                   },
                   child: ComposerPanel(
-                    onSubmitSuccess: () async {
-                      // After posting a reply, jump to the last page so the
-                      // user can see their new reply immediately.
-                      if (_posts.isNotEmpty) {
-                        final maxPage = _extractMaxPage(_posts.first);
-                        final targetPage = maxPage ?? _page;
-                        await _loadPage(targetPage,
-                            direction: _LoadDirection.refresh,
-                            forceRefresh: true);
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (!mounted) return;
-                          if (!_scrollController.hasClients) return;
-                          _scrollController.animateTo(
-                            _scrollController.position.maxScrollExtent,
-                            duration: const Duration(milliseconds: 400),
-                            curve: Curves.easeOutCubic,
-                          );
-                        });
-                      } else {
-                        await _loadPage(1,
-                            direction: _LoadDirection.refresh,
-                            forceRefresh: true);
-                        if (_scrollController.hasClients) {
-                          _scrollController.animateTo(
-                            0,
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOut,
-                          );
-                        }
-                      }
-                    },
+                    onSubmitSuccess: _refreshToLastPage,
                   ),
                 ),
             ],
@@ -1655,5 +1749,84 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   }
 }
 
+final class _ThreadLeftDivider extends StatefulWidget {
+  final double margin;
+  final double maxMargin;
+  final ValueChanged<double> onMarginChanged;
 
+  const _ThreadLeftDivider({
+    required this.margin,
+    required this.maxMargin,
+    required this.onMarginChanged,
+  });
 
+  @override
+  State<_ThreadLeftDivider> createState() => _ThreadLeftDividerState();
+}
+
+final class _ThreadLeftDividerState extends State<_ThreadLeftDivider> {
+  bool _hovering = false;
+  bool _dragging = false;
+  double _currentMargin = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentMargin = widget.margin;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ThreadLeftDivider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.margin != oldWidget.margin) {
+      _currentMargin = widget.margin;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final active = _hovering || _dragging;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: (_) {
+          setState(() {
+            _dragging = true;
+            _currentMargin = widget.margin;
+          });
+        },
+        onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+        onHorizontalDragCancel: () => setState(() => _dragging = false),
+        onHorizontalDragUpdate: (details) {
+          _currentMargin = (_currentMargin + details.delta.dx)
+              .clamp(0.0, widget.maxMargin);
+          widget.onMarginChanged(_currentMargin);
+        },
+        child: Tooltip(
+          message: '拖动调整左侧留白',
+          child: Container(
+            width: 10,
+            color: active
+                ? cs.primary.withValues(alpha: 0.08)
+                : Colors.transparent,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: active ? 3 : 1,
+                color: active
+                    ? cs.primary.withValues(alpha: 0.6)
+                    : cs.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

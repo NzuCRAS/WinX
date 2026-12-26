@@ -68,15 +68,6 @@ final class _CropOverlayState extends State<CropOverlay> {
     );
   }
 
-  Rect _screenToNormalized(Rect screen) {
-    return Rect.fromLTWH(
-      (screen.left - widget.imageRect.left) / widget.imageRect.width,
-      (screen.top - widget.imageRect.top) / widget.imageRect.height,
-      screen.width / widget.imageRect.width,
-      screen.height / widget.imageRect.height,
-    );
-  }
-
   _DragHandle? _hitTestHandle(Offset localPos) {
     final cropScreen = _normalizedToScreen(_currentCrop);
     const hs = _handleSize;

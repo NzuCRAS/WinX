@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:xdnmb_api/xdnmb_api.dart' as api;
 
 import '../../app/app_state.dart';
@@ -121,17 +120,6 @@ final class ComposerPanel extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _showComposerDialog(BuildContext context) async {
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const _ComposerDialogContent(),
-    );
-    if (result == true) {
-      onSubmitSuccess?.call();
-    }
   }
 
   Future<void> _submit(BuildContext context) async {
@@ -260,6 +248,11 @@ final class ComposerPanel extends StatelessWidget {
 
 }
 
+/// Computes the 1-based page containing the latest reply given a thread's
+/// [replyCount] (after the reply has already been posted and refetched).
+int computeReplyPageFromCount(int replyCount) =>
+    replyCount > 0 ? ((replyCount - 1) ~/ 19) + 1 : 1;
+
 /// Best-effort post history recording (shared between panel and dialog).
 Future<void> _recordPostHistory({
   required AppState app,
@@ -284,9 +277,7 @@ Future<void> _recordPostHistory({
   if (isReply && mainPostId != null) {
     try {
       final rc = threadHead?.mainPost.replyCount ?? 0;
-      // xdnmb API returns 19 replies per page. The new reply is the
-      // (rc + 1)-th reply, so its page is (rc ~/ 19 + 1).
-      final lastPage = rc ~/ 19 + 1;
+      final lastPage = computeReplyPageFromCount(rc);
       replyPage = lastPage;
       final lastThread = await app.repo
           .getThreadPage(mainPostId, lastPage, forceRefresh: true);
@@ -354,7 +345,7 @@ final class _ImagePreview extends StatelessWidget {
                 width: 48,
                 height: 48,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
               ),
             ),
           ),
@@ -375,268 +366,5 @@ final class _ImagePreview extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// Dialog content for the "pop out" flow.
-final class _ComposerDialogContent extends StatefulWidget {
-  const _ComposerDialogContent();
-
-  @override
-  State<_ComposerDialogContent> createState() => _ComposerDialogContentState();
-}
-
-final class _ComposerDialogContentState extends State<_ComposerDialogContent> {
-  @override
-  Widget build(BuildContext context) {
-    final controller = context.watch<ComposerController>();
-    final cs = Theme.of(context).colorScheme;
-
-    return Dialog(
-      insetPadding: const EdgeInsets.all(24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 720),
-        child: Material(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Container(
-                color: cs.surfaceContainerHighest,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        controller.windowTitle,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    // Always on top
-                    IconButton(
-                      tooltip: controller.isAlwaysOnTop ? '取消置顶' : '置顶',
-                      onPressed: () async {
-                        controller.toggleAlwaysOnTop();
-                        await windowManager.setAlwaysOnTop(
-                          controller.isAlwaysOnTop,
-                        );
-                      },
-                      icon: Icon(
-                        controller.isAlwaysOnTop
-                            ? Icons.push_pin
-                            : Icons.push_pin_outlined,
-                        size: 20,
-                      ),
-                    ),
-                    // Embed back
-                    IconButton(
-                      tooltip: '嵌入回面板',
-                      onPressed: controller.posting
-                          ? null
-                          : () {
-                              controller.toggleFloat();
-                              Navigator.of(context).pop(false);
-                            },
-                      icon: const Icon(Icons.close_fullscreen_outlined, size: 20),
-                    ),
-                    // Close
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: controller.posting
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Image preview
-              if (controller.imagePath != null)
-                _ImagePreview(
-                  path: controller.imagePath!,
-                  onClear: controller.posting
-                      ? null
-                      : () {
-                          controller.setImagePath(null);
-                          controller.onImageChanged();
-                        },
-                ),
-
-              // Editor
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: ComposerEditor(
-                    controller: controller,
-                    onSubmit: () => _submitDialog(context),
-                  ),
-                ),
-              ),
-
-              // Actions
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: controller.posting
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                      child: const Text('取消'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: controller.posting
-                          ? null
-                          : () => _submitDialog(context),
-                      child: controller.posting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('发送'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submitDialog(BuildContext context) async {
-    final result = await _doSubmit(context);
-    if (result == true && context.mounted) {
-      Navigator.of(context).pop(true);
-    }
-  }
-
-  Future<bool?> _doSubmit(BuildContext context) async {
-    final controller = context.read<ComposerController>();
-    final app = context.read<AppState>();
-    final cookieCtrl = context.read<CookieController>();
-
-    final selectedSlot = cookieCtrl.slots.cast<CookieSlot?>().firstWhere(
-          (s) => s?.id == controller.selectedCookieSlotId,
-          orElse: () => null,
-        );
-    final cookie = selectedSlot == null
-        ? null
-        : api.XdnmbCookie(selectedSlot.userHash, name: selectedSlot.name).cookie;
-
-    if (cookie == null || cookie.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('发言需要设置"默认发言饼干"')),
-      );
-      return false;
-    }
-
-    final content = controller.contentCtrl.text;
-    final title = controller.titleCtrl.text.trim().isEmpty
-        ? null
-        : controller.titleCtrl.text.trim();
-    final isReply = controller.isReply;
-    final forumId = controller.args?.forumId;
-    var mainPostId = controller.args?.mainPostId;
-
-    if (content.trim().isEmpty && controller.imagePath == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('内容不能为空（除非选择了一张图片）')),
-      );
-      return false;
-    }
-
-    controller.setPosting(true);
-
-    try {
-      if (!isReply) {
-        final fid = forumId!;
-        if (controller.imagePath == null) {
-          await app.api.postNewThread(
-            forumId: fid,
-            content: content,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        } else {
-          await app.api.postNewThreadWithImage(
-            forumId: fid,
-            content: content,
-            imageFile: controller.imagePath!,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        }
-        try {
-          final last = await app.api.getLastPost(cookie: cookie);
-          if (last?.id != null) mainPostId = last!.id;
-        } catch (_) {}
-      } else {
-        final mid = mainPostId!;
-        if (controller.imagePath == null) {
-          await app.api.replyThread(
-            mainPostId: mid,
-            content: content,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        } else {
-          await app.api.replyThreadWithImage(
-            mainPostId: mid,
-            content: content,
-            imageFile: controller.imagePath!,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        }
-      }
-
-      if (!context.mounted) return null;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('发送成功')));
-
-      // Best-effort history recording
-      // ignore: discarded_futures
-      _recordPostHistory(
-        app: app,
-        isReply: isReply,
-        forumId: forumId,
-        mainPostId: mainPostId,
-        content: content,
-        title: title,
-      );
-
-      // Give user time to read the toast before closing.
-      await Future.delayed(const Duration(milliseconds: 600));
-      if (!context.mounted) return null;
-
-      await controller.clearDraft();
-      controller.resetState();
-      controller.close();
-      return true;
-    } catch (e) {
-      if (!context.mounted) return null;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('发送失败：$e')));
-      return false;
-    } finally {
-      controller.setPosting(false);
-    }
   }
 }

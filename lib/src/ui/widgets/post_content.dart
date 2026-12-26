@@ -129,7 +129,7 @@ final class _PostContentState extends State<PostContent> {
 
     spans.addAll(_buildInlineSpans(context, s, showLineBreak: showLineBreak));
 
-    return SelectableText.rich(
+    return Text.rich(
       TextSpan(
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               fontSize: fontSize,

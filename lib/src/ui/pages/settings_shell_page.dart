@@ -55,8 +55,7 @@ final class _SettingsShellPageState extends State<SettingsShellPage> {
 
     return Shortcuts(
       shortcuts: {
-        if (backShortcut != null)
-          backShortcut: const BackIntent(),
+        ?backShortcut: const BackIntent(),
       },
       child: Actions(
         actions: {
