@@ -306,7 +306,7 @@ final class ComposerEditor extends StatelessWidget {
   }
 }
 
-// ── Emoticon widgets (extracted from composer_page.dart) ──
+// ── Emoticon widgets ──
 
 final class _EmoticonDropdown extends StatelessWidget {
   final bool expanded;

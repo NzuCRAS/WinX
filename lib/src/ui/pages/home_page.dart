@@ -19,22 +19,17 @@ import 'settings_shell_page.dart';
 import 'settings/shortcut_settings_page.dart';
 import '../../data/app_version.dart';
 import '../../data/history_store.dart';
-import '../../data/forum_groups.dart';
 import '../../data/local_prefs.dart';
 import '../../data/update_service.dart';
 import '../../data/common_forums_store.dart';
 import '../../data/perf_log.dart';
+import '../widgets/home_sidebar.dart';
 import '../widgets/post_content.dart';
 import '../widgets/thread_list_item.dart';
 import '../widgets/smooth_scroll.dart';
 import '../widgets/composer_panel.dart';
 import '../widgets/resizable_divider.dart';
 import '../widgets/update_changelog_dialog.dart';
-
-final _fontTagRe = RegExp(
-  r'<font\s+color="([^"]+)">([\s\S]*?)<\/font>',
-  caseSensitive: false,
-);
 
 final class _HomeRefreshIntent extends Intent {
   const _HomeRefreshIntent();
@@ -417,8 +412,8 @@ final class _HomePageState extends State<HomePage> {
         title: Text(isCommon ? '移除常用' : '加入常用'),
         content: Text(
           isCommon
-              ? '确定将“${_normalizeForListPreview(forum.showName)}”从常用中移除吗？'
-              : '确定将“${_normalizeForListPreview(forum.showName)}”加入常用吗？',
+              ? '确定将“${normalizeForumLabel(forum.showName)}”从常用中移除吗？'
+              : '确定将“${normalizeForumLabel(forum.showName)}”加入常用吗？',
         ),
         actions: [
           TextButton(
@@ -449,109 +444,14 @@ final class _HomePageState extends State<HomePage> {
   Future<void> _selectForum(api.Forum forum) async {
     setState(() {
       _selectedForumId = forum.id;
-  _selectedForumName = _normalizeForListPreview(forum.showName);
-  _selectedIsTimeline = forum.forumGroupId == -1;
+      _selectedForumName = normalizeForumLabel(forum.showName);
+      _selectedIsTimeline = forum.forumGroupId == -1;
       _page = 1;
       _threads.clear();
       _hasMore = true;
       _loadingPage = false;
     });
     await _loadPage(1);
-  }
-
-  /// Parse forum names that contain simple HTML-like tags from API, e.g.
-  /// `任天堂<font color="DeepSkyBlue">N</font><font color="red">S</font>`
-  ///
-  /// We only support `<font color="...">text</font>` here.
-  /// Unknown colors fall back to default text style.
-  /// Inline newlines/spaces are preserved, but we still apply list preview
-  /// normalization to avoid multi-line glitches.
-  /// Inline tags are not nested in current API usage.
-  /// Inline spans are clamped by the widget's maxLines/overflow.
-  /// Inline styles are local; parent style sets base color.
-  /// Inline text is normalized via _normalizeForListPreview.
-  ///
-  /// Return value is suitable for Text.rich().
-  TextSpan _parseForumNameToSpan(
-    BuildContext context,
-    String raw,
-    TextStyle? baseStyle,
-  ) {
-  // The API sometimes returns forum names with newlines and spaces between
-  // tags, e.g.
-  // 任天堂<font ...>N</font>\n <font ...>S</font>
-  // We normalize list preview first, then collapse whitespace between tags
-  // so the regex can see a continuous string.
-  var normalizedRaw = _normalizeForListPreview(raw);
-  normalizedRaw = normalizedRaw.replaceAll(RegExp(r'\n\s*'), '');
-    final matches = _fontTagRe.allMatches(normalizedRaw).toList(growable: false);
-    if (matches.isEmpty) {
-      return TextSpan(text: normalizedRaw, style: baseStyle);
-    }
-
-    Color? colorFromSpec(String spec) {
-      final s = spec.trim();
-      if (s.isEmpty) return null;
-
-      // #RRGGBB or #AARRGGBB
-      if (s.startsWith('#')) {
-        final hex = s.substring(1);
-        if (hex.length == 6) {
-          final v = int.tryParse(hex, radix: 16);
-          return v == null ? null : Color(0xFF000000 | v);
-        }
-        if (hex.length == 8) {
-          final v = int.tryParse(hex, radix: 16);
-          return v == null ? null : Color(v);
-        }
-      }
-
-      switch (s.toLowerCase()) {
-        case 'deepskyblue':
-          return const Color(0xFF00BFFF);
-        case 'red':
-          return Colors.red;
-        case 'blue':
-          return Colors.blue;
-        case 'skyblue':
-          return const Color(0xFF87CEEB);
-        case 'dodgerblue':
-          return const Color(0xFF1E90FF);
-        default:
-          return null;
-      }
-    }
-
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-
-    for (final m in matches) {
-      if (m.start > cursor) {
-        spans.add(TextSpan(
-          text: normalizedRaw.substring(cursor, m.start),
-          style: baseStyle,
-        ));
-      }
-
-      final colorSpec = m.group(1) ?? '';
-      final innerText = m.group(2) ?? '';
-      final c = colorFromSpec(colorSpec);
-      spans.add(TextSpan(
-        text: innerText,
-        style: c == null ? baseStyle : baseStyle?.copyWith(color: c),
-      ));
-
-      cursor = m.end;
-    }
-
-    if (cursor < normalizedRaw.length) {
-      spans.add(TextSpan(
-        text: normalizedRaw.substring(cursor),
-        style: baseStyle,
-      ));
-    }
-
-    return TextSpan(style: baseStyle, children: spans);
   }
 
   Future<bool> _loadPage(int page, {bool forceRefresh = false}) async {
@@ -860,302 +760,37 @@ final class _HomePageState extends State<HomePage> {
     final list = _forumList;
     if (list == null) return const SizedBox.shrink();
 
-    final groups = buildSidebarGroups(list);
-  final commonForums = list.forumList
-    .where((f) => _commonForumIds.contains(f.id))
-    .toList(growable: false);
-
-    final theme = Theme.of(context);
-    final baseTextStyle = theme.textTheme.bodyMedium?.copyWith(
-          fontSize: settings.contentFontSize,
-          height: settings.contentLineHeight,
-          fontWeight: settings.contentFontWeight,
-          fontFamily: settings.contentFontFamily,
-          fontFamilyFallback: settings.contentFontFallback,
-        );
-    final uiTextStyle = theme.textTheme.bodyMedium?.copyWith(
-          fontSize: settings.contentFontSize,
-          height: settings.contentLineHeight,
-          fontWeight: settings.uiFontWeight,
-          fontFamily: settings.uiFontFamily,
-          fontFamilyFallback: settings.uiFontFallback,
-        );
-
-    return Material(
-      color: theme.colorScheme.surface,
-      child: DefaultTextStyle(
-        style: baseTextStyle ?? const TextStyle(),
-        child: SmoothListView(
-          controller: _sidebarScrollController,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (_sidebarExpanded)
-                      InkWell(
-                        onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 0);
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.asset('assets/岛娘.png', width: 34, height: 34),
-                      )
-                    else
-                      Expanded(
-                        child: Center(
-                          child: InkWell(
-                            onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 0);
-                        },
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.asset('assets/岛娘.png', width: 34, height: 34),
-                          ),
-                        ),
-                      ),
-                    if (_sidebarExpanded) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 0);
-                        },
-                          borderRadius: BorderRadius.circular(8),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(
-                              'xdnmb',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontFamilyFallback: settings.uiFontFallback,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment:
-                      _sidebarExpanded ? Alignment.centerRight : Alignment.center,
-                  child: IconButton(
-                    tooltip: _sidebarExpanded ? '收起侧栏' : '展开侧栏',
-                    onPressed: () {
-                      setState(() {
-                        if (_sidebarExpanded) {
-                          // Collapsing: width is already saved in _sidebarWidth.
-                          _sidebarExpanded = false;
-                        } else {
-                          _sidebarExpanded = true;
-                          // Restore width from settings if available.
-                          final saved = context.read<SettingsController>().sidebarWidth;
-                          if (saved != null) {
-                            _sidebarWidth = saved.clamp(160.0, 600.0);
-                          }
-                        }
-                      });
-                    },
-                    icon: Icon(_sidebarExpanded
-                        ? Icons.chevron_left
-                        : Icons.chevron_right),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!_sidebarExpanded)
-            const SizedBox(height: 8)
-          else ...[
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Wrap(
-              alignment: WrapAlignment.start,
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _SidebarAction(
-                  icon: Icons.rss_feed_outlined,
-                  label: '订阅',
-                  expanded: _sidebarExpanded,
-                  selected: _sectionIndex == 2,
-                  onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 2);
-                        },
-                ),
-                _SidebarAction(
-                  icon: Icons.history,
-                  label: '历史',
-                  expanded: _sidebarExpanded,
-                  selected: _sectionIndex == 3,
-                  onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 3);
-                        },
-                ),
-                _SidebarAction(
-                  icon: Icons.edit_note_outlined,
-                  label: '发言',
-                  expanded: _sidebarExpanded,
-                  selected: _sectionIndex == 4,
-                  onTap: () {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 4);
-                        },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          const SizedBox(height: 8),
-          if (_sidebarExpanded) ...[
-            if (commonForums.isNotEmpty)
-              ExpansionTile(
-                title: Text('常用', style: uiTextStyle),
-                initiallyExpanded: true,
-                children: [
-                  for (final forum in commonForums)
-                    InkWell(
-                      onSecondaryTap: () => _toggleCommonForum(forum),
-                      child: ListTile(
-                        dense: true,
-                        selected:
-                            forum.id == _selectedForumId && _sectionIndex == 1,
-                        trailing: const Icon(Icons.push_pin, size: 16),
-                        title: Text.rich(
-                          _parseForumNameToSpan(
-                            context,
-                            forum.showName,
-                            baseTextStyle,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () async {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 1);
-                          await _selectForum(forum);
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ...groups.map((g) {
-              if (g.title == '时间线') {
-                final timelines = g.timelines ?? const <api.Timeline>[];
-                String displayNameOf(api.Timeline t) {
-                  final dn = t.displayName.trim();
-                  return dn.isNotEmpty ? dn : t.name.trim();
-                }
-
-                final sortedTimelines = timelines.toList()
-                  ..sort((a, b) => a.id.compareTo(b.id));
-
-                return ExpansionTile(
-                  title: Text('时间线', style: uiTextStyle),
-                  initiallyExpanded: false,
-                  children: [
-                    if (timelines.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                        child: Text(
-                          '（暂未获取到子时间线）',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: (settings.contentFontSize - 2).clamp(10, 999),
-                            height: settings.contentLineHeight,
-                            fontFamilyFallback: settings.uiFontFallback,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    for (final t in sortedTimelines)
-                      ListTile(
-                        dense: true,
-                        selected: t.id == _selectedForumId && _sectionIndex == 1,
-                        title: Text(
-                          displayNameOf(t),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () async {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 1);
-                          await _selectForum(api.Forum(
-                            id: t.id,
-                            name: t.name,
-                            displayName: t.displayName,
-                            message: t.message,
-                            forumGroupId: -1,
-                            sort: t.id,
-                            threadCount: 0,
-                          ));
-                        },
-                      ),
-                  ],
-                );
-              }
-
-              return ExpansionTile(
-                title: Text(g.title, style: uiTextStyle),
-                initiallyExpanded: false,
-                children: [
-                  for (final forum in g.forums)
-                    InkWell(
-                      onSecondaryTap: () => _toggleCommonForum(forum),
-                      child: ListTile(
-                        dense: true,
-                        selected:
-                            forum.id == _selectedForumId && _sectionIndex == 1,
-                        trailing: _commonForumIds.contains(forum.id)
-                            ? const Icon(Icons.push_pin, size: 16)
-                            : null,
-                        title: Text.rich(
-                          _parseForumNameToSpan(
-                            context,
-                            forum.showName,
-                            baseTextStyle,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () async {
-                          _scaffoldMessenger?.clearSnackBars();
-                          setState(() => _sectionIndex = 1);
-                          await _selectForum(forum);
-                        },
-                      ),
-                    )
-                ],
-              );
-            }),
-      ],
-          if (!_sidebarExpanded)
-            ...groups
-                .where((g) => g.title != '时间线')
-                .expand((g) => g.forums)
-                .map((forum) {
-              return IconButton(
-                tooltip: _normalizeForListPreview(forum.showName),
-                onPressed: () async {
-                  _scaffoldMessenger?.clearSnackBars();
-                  setState(() => _sectionIndex = 1);
-                  await _selectForum(forum);
-                },
-                icon: const Icon(Icons.forum_outlined),
-              );
-            })
-          ],
-        ],
-        ),
-      ),
+    return HomeSidebar(
+      forumList: list,
+      settings: settings,
+      scrollController: _sidebarScrollController,
+      expanded: _sidebarExpanded,
+      sectionIndex: _sectionIndex,
+      selectedForumId: _selectedForumId,
+      commonForumIds: _commonForumIds,
+      onToggleExpanded: () {
+        setState(() {
+          if (_sidebarExpanded) {
+            _sidebarExpanded = false;
+          } else {
+            _sidebarExpanded = true;
+            final saved = context.read<SettingsController>().sidebarWidth;
+            if (saved != null) {
+              _sidebarWidth = saved.clamp(160.0, 600.0);
+            }
+          }
+        });
+      },
+      onSelectSection: (index) {
+        _scaffoldMessenger?.clearSnackBars();
+        setState(() => _sectionIndex = index);
+      },
+      onSelectForum: (forum) async {
+        _scaffoldMessenger?.clearSnackBars();
+        setState(() => _sectionIndex = 1);
+        await _selectForum(forum);
+      },
+      onToggleCommonForum: _toggleCommonForum,
     );
   }
 
@@ -1393,7 +1028,7 @@ final class _HomePageState extends State<HomePage> {
                     .where((f) => f.id == p.forumId)
                     .firstOrNull;
                 if (forum != null) {
-                  forumName = _normalizeForListPreview(forum.showName);
+                  forumName = normalizeForumLabel(forum.showName);
                 }
               }
 
@@ -1430,87 +1065,4 @@ final class _HomePageState extends State<HomePage> {
       ),
     );
   }
-}
-
-final class _SidebarAction extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool expanded;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _SidebarAction(
-      {required this.icon,
-      required this.label,
-      required this.expanded,
-      required this.selected,
-      required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final bg = selected ? cs.primaryContainer : cs.surfaceContainerHighest;
-    final fg = selected ? cs.onPrimaryContainer : cs.onSurfaceVariant;
-
-    if (!expanded) {
-      return Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Icon(icon, color: fg),
-          ),
-        ),
-      );
-    }
-
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: fg, size: 18),
-              const SizedBox(width: 8),
-              Text(label,
-                  style:
-                      Theme.of(context).textTheme.labelLarge?.copyWith(color: fg)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-String _normalizeForListPreview(String input) {
-  var s = input;
-  s = s.replaceAll(RegExp(r'<\s*br\s*\/?>', caseSensitive: false), '\n');
-  s = s.replaceAll(RegExp(r'<\s*\/p\s*>', caseSensitive: false), '\n');
-  s = s.replaceAll(RegExp(r'<\s*p\s*>', caseSensitive: false), '');
-  s = s.replaceAll(
-      RegExp(r'<\s*\/\s*font\s*>', caseSensitive: false), '');
-  s = s.replaceAll(
-      RegExp(r'<\s*font\b[^>]*>', caseSensitive: false), '');
-  s = s.replaceAll(RegExp(r'<[^>]+>'), '');
-  s = s
-      .replaceAll('&gt;', '>')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'");
-  s = s.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-
-  // Match in-thread rendering: collapse any consecutive newlines into ONE.
-  // This prevents "no blank line in source but shows a blank line".
-  s = s.replaceAll(RegExp(r'\n{2,}'), '\n');
-  return s;
 }

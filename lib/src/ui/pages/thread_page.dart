@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:xdnmb_api/xdnmb_api.dart' as api;
@@ -21,6 +20,8 @@ import '../widgets/smooth_scroll.dart';
 import '../widgets/composer_panel.dart';
 import '../widgets/post_content.dart';
 import '../widgets/resizable_divider.dart';
+import '../widgets/thread_jump_page_dialog.dart';
+import '../widgets/thread_left_divider.dart';
 import '../widgets/thread_post_item.dart';
 
 final class BackIntent extends Intent {
@@ -1156,62 +1157,10 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   }
 
   Future<void> _jumpToPage() async {
-    final controller = TextEditingController(text: '$_page');
-    final int? page;
-    try {
-      page = await showDialog<int>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('跳转到页'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Tooltip(
-                  message: '跳转到串首',
-                  child: IconButton(
-                    onPressed: () => Navigator.pop(context, 1),
-                    icon: const Icon(Icons.first_page),
-                  ),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    decoration: InputDecoration(
-                      hintText: '页码',
-                      helperText: _maxPageHint != null
-                          ? '第 $_page 页 / 共 $_maxPageHint 页'
-                          : '第 $_page 页',
-                    ),
-                  ),
-                ),
-                Tooltip(
-                  message: '跳转到串尾',
-                  child: IconButton(
-                    onPressed: () => Navigator.pop(context, -1),
-                    icon: const Icon(Icons.last_page),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消')),
-          FilledButton(
-              onPressed: () {
-                final v = int.tryParse(controller.text.trim());
-                if (v == null || v <= 0) return;
-                Navigator.pop(context, v);
-              },
-              child: const Text('跳转')),
-        ],
-      ),
+    final page = await showThreadJumpPageDialog(
+      context,
+      currentPage: _page,
+      maxPageHint: _maxPageHint,
     );
 
     if (page != null) {
@@ -1257,9 +1206,6 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
         });
         _loadSurroundingPages(page);
       }
-    }
-    } finally {
-      controller.dispose();
     }
   }
 
@@ -1699,7 +1645,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                                 : Row(
                                     children: [
                                       SizedBox(width: _threadLeftMargin),
-                                      _ThreadLeftDivider(
+                                      ThreadLeftDivider(
                                         margin: _threadLeftMargin,
                                         maxMargin: constraints.maxWidth * 0.4,
                                         onMarginChanged: (w) {
@@ -1830,96 +1776,6 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
       ),
         ),
       ),
-      ),
-    );
-  }
-}
-
-final class _ThreadLeftDivider extends StatefulWidget {
-  final double margin;
-  final double maxMargin;
-  final ValueChanged<double> onMarginChanged;
-  final ValueChanged<double>? onMarginChangeEnd;
-
-  const _ThreadLeftDivider({
-    required this.margin,
-    required this.maxMargin,
-    required this.onMarginChanged,
-    this.onMarginChangeEnd,
-  });
-
-  @override
-  State<_ThreadLeftDivider> createState() => _ThreadLeftDividerState();
-}
-
-final class _ThreadLeftDividerState extends State<_ThreadLeftDivider> {
-  bool _hovering = false;
-  bool _dragging = false;
-  double _currentMargin = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentMargin = widget.margin;
-  }
-
-  @override
-  void didUpdateWidget(covariant _ThreadLeftDivider oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.margin != oldWidget.margin) {
-      _currentMargin = widget.margin;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final active = _hovering || _dragging;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeLeftRight,
-      onEnter: (_) => setState(() => _hovering = true),
-      onExit: (_) => setState(() => _hovering = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragStart: (_) {
-          setState(() {
-            _dragging = true;
-            _currentMargin = widget.margin;
-          });
-        },
-        onHorizontalDragEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onMarginChangeEnd?.call(_currentMargin);
-        },
-        onHorizontalDragCancel: () {
-          setState(() => _dragging = false);
-          widget.onMarginChangeEnd?.call(_currentMargin);
-        },
-        onHorizontalDragUpdate: (details) {
-          _currentMargin = (_currentMargin + details.delta.dx)
-              .clamp(0.0, widget.maxMargin);
-          widget.onMarginChanged(_currentMargin);
-        },
-        child: Tooltip(
-          message: '拖动调整左侧留白',
-          child: Container(
-            width: 10,
-            color: active
-                ? cs.primary.withValues(alpha: 0.08)
-                : Colors.transparent,
-            child: Center(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: active ? 3 : 1,
-                color: active
-                    ? cs.primary.withValues(alpha: 0.6)
-                    : cs.outlineVariant.withValues(alpha: 0.4),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
