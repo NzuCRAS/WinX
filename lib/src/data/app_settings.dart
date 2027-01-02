@@ -39,6 +39,14 @@ final class AppSettings {
   final String? downloadDirectory;
 
   // ── Shortcuts ──
+  static const Map<String, String> defaultShortcuts = {
+    'back': 'Escape',
+    'search': 'Control+F',
+    'refresh': 'Control+R',
+    'send': 'Control+Enter',
+    'jumpPage': 'Control+G',
+  };
+
   /// Map of shortcut action id → key combination label.
   /// e.g. {"back": "Escape", "send": "Control+Enter"}
   final Map<String, String> shortcuts;
@@ -70,7 +78,7 @@ final class AppSettings {
     this.threadCacheTtlMinutes = 5,
     this.databaseDirectory,
     this.downloadDirectory,
-    this.shortcuts = const {'back': 'Escape'},
+    this.shortcuts = defaultShortcuts,
     this.sidebarWidth,
     this.threadLeftMargin,
     this.autoCheckUpdate = true,
@@ -196,9 +204,11 @@ final class AppSettings {
           (json['threadCacheTtlMinutes'] as num?)?.toInt() ?? 5,
       databaseDirectory: json['databaseDirectory'] as String?,
       downloadDirectory: json['downloadDirectory'] as String?,
-      shortcuts: (json['shortcuts'] as Map<String, dynamic>?)
-              ?.map((k, v) => MapEntry(k, v.toString())) ??
-          const {'back': 'Escape'},
+      shortcuts: {
+        ...defaultShortcuts,
+        ...?((json['shortcuts'] as Map<String, dynamic>?)
+            ?.map((k, v) => MapEntry(k, v.toString()))),
+      },
       sidebarWidth: (json['sidebarWidth'] as num?)?.toDouble(),
       threadLeftMargin: (json['threadLeftMargin'] as num?)?.toDouble(),
       autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,

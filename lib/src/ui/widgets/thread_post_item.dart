@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:xdnmb_api/xdnmb_api.dart' as api;
 
@@ -111,11 +112,13 @@ final class ThreadPostItem extends StatelessWidget {
         _buildMetaRow(context),
         const SizedBox(height: 8),
         ThreadPostImage(post: post),
-        PostContent(
-          text: post.content,
-          postId: post.id,
-          inThreadPostIds: inThreadPostIds,
-          onRefInThread: onRefInThread,
+        SelectionArea(
+          child: PostContent(
+            text: post.content,
+            postId: post.id,
+            inThreadPostIds: inThreadPostIds,
+            onRefInThread: onRefInThread,
+          ),
         ),
       ],
     );
@@ -199,21 +202,53 @@ final class ThreadPostItem extends StatelessWidget {
         Expanded(
           child: Align(
             alignment: Alignment.centerRight,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: onReply,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Text(
-                  'No.${post.id}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: metaStyle.copyWith(
-                    color: cs.primary,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: '复制正文',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () {
+                      final plain = normalizePostPlainText(post.content);
+                      Clipboard.setData(ClipboardData(text: plain));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('已复制 No.${post.id} 正文'),
+                          duration: const Duration(milliseconds: 900),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.content_copy_outlined,
+                        size: 14,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 2),
+                Flexible(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: onReply,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      child: Text(
+                        'No.${post.id}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: metaStyle.copyWith(
+                          color: cs.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

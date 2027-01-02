@@ -8,12 +8,18 @@ import '../../app/app_state.dart';
 import '../../app/composer_controller.dart';
 import '../../app/composer_submit_service.dart';
 import '../../app/cookie_controller.dart';
+import '../../app/settings_controller.dart';
 import '../../data/cookie_store.dart';
+import '../pages/settings/shortcut_settings_page.dart';
 import 'composer_editor.dart';
 import 'image_drop_zone.dart';
 import '../windows/image_viewer_window_helper.dart';
 
 export '../../app/composer_submit_service.dart' show computeReplyPageFromCount;
+
+final class _SendPostIntent extends Intent {
+  const _SendPostIntent();
+}
 
 /// The composer shown as an embedded panel (docked to the right side).
 /// Contains a header toolbar, the editor form, optional image preview,
@@ -29,8 +35,29 @@ final class ComposerPanel extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
 
     final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    final settings = context.watch<SettingsController>();
+    final sendShortcut = parseShortcutActivator(
+      settings.shortcuts['send'] ?? 'Control+Enter',
+    );
+    final shortcuts = <ShortcutActivator, Intent>{};
+    if (sendShortcut != null) {
+      shortcuts[sendShortcut] = const _SendPostIntent();
+    }
 
-    return ImageDropZone(
+    return Shortcuts(
+      shortcuts: shortcuts,
+      child: Actions(
+        actions: {
+          _SendPostIntent: CallbackAction<_SendPostIntent>(
+            onInvoke: (_) {
+              if (!controller.posting) {
+                _submit(context);
+              }
+              return null;
+            },
+          ),
+        },
+        child: ImageDropZone(
       enabled: !controller.posting && isCurrentRoute,
       onImageDropped: (path) {
         controller.setImagePath(path);
@@ -137,6 +164,8 @@ final class ComposerPanel extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
         ),
       ),
     );

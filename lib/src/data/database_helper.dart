@@ -359,6 +359,18 @@ final class DatabaseHelper {
     );
   }
 
+  /// 批量删除发串记录
+  Future<void> deletePostHistoryMany(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final db = await database;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    await db.delete(
+      _tablePostHistory,
+      where: 'id IN ($placeholders)',
+      whereArgs: ids,
+    );
+  }
+
   /// 根据内容和发布时间删除发串记录
   Future<void> deletePostHistoryByContent(String content, DateTime postedAt) async {
     final db = await database;

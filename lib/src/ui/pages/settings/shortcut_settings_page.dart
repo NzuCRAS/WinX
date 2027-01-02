@@ -89,7 +89,31 @@ final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
       id: 'back',
       label: '退出当前页面',
       defaultKey: 'Escape',
-      description: '从串详情页、设置页等返回上一级',
+      description: '从串详情页、设置页返回上一级（串内搜索时先关闭搜索）',
+    ),
+    (
+      id: 'search',
+      label: '串内搜索',
+      defaultKey: 'Control+F',
+      description: '在串详情页打开或切换串内搜索',
+    ),
+    (
+      id: 'refresh',
+      label: '刷新页面',
+      defaultKey: 'Control+R',
+      description: '刷新当前版面或串内回复',
+    ),
+    (
+      id: 'jumpPage',
+      label: '跳转页码',
+      defaultKey: 'Control+G',
+      description: '在串详情页打开跳页弹窗',
+    ),
+    (
+      id: 'send',
+      label: '发送帖子 / 回复',
+      defaultKey: 'Control+Enter',
+      description: '在发串或回串编辑器中快捷发送',
     ),
   ];
 
@@ -161,7 +185,7 @@ final class _ShortcutSettingsPageState extends State<ShortcutSettingsPage> {
                 ),
               );
               if (ok == true) {
-                await settings.setShortcut('back', 'Escape');
+                await settings.resetShortcuts();
               }
             },
             icon: const Icon(Icons.restore),

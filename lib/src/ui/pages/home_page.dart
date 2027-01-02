@@ -16,6 +16,7 @@ import 'my_posts_page.dart';
 import 'subscription_page.dart';
 import 'user_manage_page.dart';
 import 'settings_shell_page.dart';
+import 'settings/shortcut_settings_page.dart';
 import '../../data/app_version.dart';
 import '../../data/history_store.dart';
 import '../../data/forum_groups.dart';
@@ -34,6 +35,10 @@ final _fontTagRe = RegExp(
   r'<font\s+color="([^"]+)">([\s\S]*?)<\/font>',
   caseSensitive: false,
 );
+
+final class _HomeRefreshIntent extends Intent {
+  const _HomeRefreshIntent();
+}
 
 final class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -660,8 +665,26 @@ final class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsController>();
+    final shortcuts = <ShortcutActivator, Intent>{};
+    final refreshShortcut = parseShortcutActivator(
+      settings.shortcuts['refresh'] ?? 'Control+R',
+    );
+    if (refreshShortcut != null) {
+      shortcuts[refreshShortcut] = const _HomeRefreshIntent();
+    }
 
-  return Scaffold(
+    return Shortcuts(
+      shortcuts: shortcuts,
+      child: Actions(
+        actions: {
+          _HomeRefreshIntent: CallbackAction<_HomeRefreshIntent>(
+            onInvoke: (_) {
+              _refreshCurrentSection();
+              return null;
+            },
+          ),
+        },
+        child: Scaffold(
       appBar: AppBar(
         title: Text(
           'xdnmb（${_selectedForumName ?? '未选择'}）',
@@ -747,6 +770,8 @@ final class _HomePageState extends State<HomePage> {
         },
       ),
       body: _buildBody(settings),
+        ),
+      ),
     );
   }
 

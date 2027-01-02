@@ -430,6 +430,13 @@ final class SettingsController extends ChangeNotifier {
     await _save();
   }
 
+  Future<void> resetShortcuts() async {
+    _settings = _settings.copyWith(
+      shortcuts: Map<String, String>.from(AppSettings.defaultShortcuts),
+    );
+    await _save();
+  }
+
   Future<void> setSidebarWidth(double? value) async {
     _settings = _settings.copyWith(sidebarWidth: value);
     await _save();

@@ -27,6 +27,18 @@ final class BackIntent extends Intent {
   const BackIntent();
 }
 
+final class SearchIntent extends Intent {
+  const SearchIntent();
+}
+
+final class RefreshIntent extends Intent {
+  const RefreshIntent();
+}
+
+final class JumpPageIntent extends Intent {
+  const JumpPageIntent();
+}
+
 enum _LoadDirection { refresh, append, prepend }
 
 final class ThreadPage extends StatefulWidget {
@@ -99,10 +111,14 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   LocalPrefs? _prefsRef;
 
   // ---- Cursor v2 (KV-JSON) ----
-  // Main thread cursor: single source of truth per thread.
+  // Main thread cursor: single source of truth per thread (normal vs only-PO).
   static const String _kThreadMainCursorPrefix = 'xdnmb.threadCursor.main.';
+  static const String _kThreadOnlyPoCursorPrefix = 'xdnmb.threadCursor.mainPo.';
   // Reply cursor: keyed by threadId + replyPostId.
   static const String _kThreadReplyCursorPrefix = 'xdnmb.threadCursor.reply.';
+
+  String get _activeMainCursorKey =>
+      '${_onlyPo ? _kThreadOnlyPoCursorPrefix : _kThreadMainCursorPrefix}${widget.mainPostId}';
 
   // Reply jump target (from post history).
   int? _jumpTargetPostId;
@@ -294,8 +310,8 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   Future<void> _initWithMainCursor() async {
     final prefs = context.read<AppState>().prefs;
 
-    // v2: try restore from unified cursor blob.
-    final mainCursorKey = '$_kThreadMainCursorPrefix${widget.mainPostId}';
+    // v2: try restore from unified cursor blob (isolated between normal & PO).
+    final mainCursorKey = _activeMainCursorKey;
     final rawCursor = await prefs.getThreadCursor(mainCursorKey);
     final mainCursor =
         rawCursor == null ? null : ThreadMainCursor.tryParseJsonString(rawCursor);
@@ -438,7 +454,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     PerfLog.log(
         'thread.flush postId=${cursor.anchorPostId} page=${cursor.page} alignment=${cursor.alignment}');
 
-    final mainCursorKey = '$_kThreadMainCursorPrefix${widget.mainPostId}';
+    final mainCursorKey = _activeMainCursorKey;
     // ignore: discarded_futures
     prefs.setThreadCursor(mainCursorKey, cursor.toJsonString());
   }
@@ -675,7 +691,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
   Future<void> _seedMainCursorIfAbsent() async {
     final prefs = _prefsRef;
     if (prefs == null) return;
-    final mainCursorKey = '$_kThreadMainCursorPrefix${widget.mainPostId}';
+    final mainCursorKey = _activeMainCursorKey;
     final existing = await prefs.getThreadCursor(mainCursorKey);
     if (existing == null && _posts.isNotEmpty) {
       final headId = _posts.first.id;
@@ -1307,22 +1323,138 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
     _scrollToPostId(postId, alignment: 0.15, flash: false);
   }
 
+  Future<void> _handleRefresh() async {
+    if (_loadingPage) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('正在加载中，请稍候…'),
+          duration: Duration(seconds: 1),
+        ),
+      );
+      return;
+    }
+
+    _refreshCancelled = false;
+    _refreshTimeoutTimer?.cancel();
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('正在刷新…'),
+          duration: Duration(days: 1),
+        ),
+      );
+    }
+
+    _refreshTimeoutTimer = Timer(
+      const Duration(seconds: 10),
+      () {
+        if (!mounted) return;
+        _refreshCancelled = true;
+        setState(() => _loadingPage = false);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('刷新超时，请检查网络连接'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      },
+    );
+
+    var page = _loadedMaxReplyPage ?? 1;
+    var loadedNew = false;
+    while (mounted && page <= 200) {
+      final beforeCount = _posts.length;
+      final ok = await _loadPage(
+        page,
+        direction: _LoadDirection.append,
+        forceRefresh: true,
+      );
+      if (!ok) break;
+      if (_posts.length > beforeCount) loadedNew = true;
+      if (!_hasMore) break;
+      page++;
+    }
+
+    _refreshTimeoutTimer?.cancel();
+    _refreshTimeoutTimer = null;
+
+    if (mounted && !_refreshCancelled) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(loadedNew ? '刷新完成' : '已是最新内容'),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
+
+    _refreshCancelled = false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsController>();
+    final shortcuts = <ShortcutActivator, Intent>{};
     final backShortcut = parseShortcutActivator(
       settings.shortcuts['back'] ?? 'Escape',
     );
+    if (backShortcut != null) {
+      shortcuts[backShortcut] = const BackIntent();
+    }
+    final searchShortcut = parseShortcutActivator(
+      settings.shortcuts['search'] ?? 'Control+F',
+    );
+    if (searchShortcut != null) {
+      shortcuts[searchShortcut] = const SearchIntent();
+    }
+    final refreshShortcut = parseShortcutActivator(
+      settings.shortcuts['refresh'] ?? 'Control+R',
+    );
+    if (refreshShortcut != null) {
+      shortcuts[refreshShortcut] = const RefreshIntent();
+    }
+    final jumpPageShortcut = parseShortcutActivator(
+      settings.shortcuts['jumpPage'] ?? 'Control+G',
+    );
+    if (jumpPageShortcut != null) {
+      shortcuts[jumpPageShortcut] = const JumpPageIntent();
+    }
 
     return Shortcuts(
-      shortcuts: backShortcut == null
-          ? const <ShortcutActivator, Intent>{}
-          : <ShortcutActivator, Intent>{backShortcut: const BackIntent()},
+      shortcuts: shortcuts,
       child: Actions(
         actions: {
           BackIntent: CallbackAction<BackIntent>(
             onInvoke: (_) {
-              Navigator.of(context).pop();
+              if (_searchMode) {
+                _toggleSearchMode();
+              } else {
+                Navigator.of(context).pop();
+              }
+              return null;
+            },
+          ),
+          SearchIntent: CallbackAction<SearchIntent>(
+            onInvoke: (_) {
+              if (!_searchMode) {
+                _toggleSearchMode();
+              }
+              return null;
+            },
+          ),
+          RefreshIntent: CallbackAction<RefreshIntent>(
+            onInvoke: (_) {
+              _handleRefresh();
+              return null;
+            },
+          ),
+          JumpPageIntent: CallbackAction<JumpPageIntent>(
+            onInvoke: (_) {
+              _jumpToPage();
               return null;
             },
           ),
@@ -1383,75 +1515,7 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                 ),
                 IconButton(
                   tooltip: '刷新页面',
-                  onPressed: () async {
-                    if (_loadingPage) {
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('正在加载中，请稍候…'),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                      return;
-                    }
-
-                    _refreshCancelled = false;
-                    _refreshTimeoutTimer?.cancel();
-                    final messenger = ScaffoldMessenger.of(context);
-
-                    if (mounted) {
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('正在刷新…'),
-                          duration: Duration(days: 1),
-                        ),
-                      );
-                    }
-
-                    _refreshTimeoutTimer = Timer(
-                      const Duration(seconds: 10),
-                      () {
-                        if (!mounted) return;
-                        _refreshCancelled = true;
-                        setState(() => _loadingPage = false);
-                        messenger.hideCurrentSnackBar();
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('刷新超时，请检查网络连接'),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                    );
-
-                    var page = _loadedMaxReplyPage ?? 1;
-                    var loadedNew = false;
-                    while (mounted && page <= 200) {
-                      final beforeCount = _posts.length;
-                      final ok = await _loadPage(page,
-                          direction: _LoadDirection.append,
-                          forceRefresh: true);
-                      if (!ok) break;
-                      if (_posts.length > beforeCount) loadedNew = true;
-                      if (!_hasMore) break;
-                      page++;
-                    }
-
-                    _refreshTimeoutTimer?.cancel();
-                    _refreshTimeoutTimer = null;
-
-                    if (mounted && !_refreshCancelled) {
-                      messenger.hideCurrentSnackBar();
-                      messenger.showSnackBar(
-                        SnackBar(
-                          content: Text(loadedNew ? '刷新完成' : '已是最新内容'),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    }
-
-                    _refreshCancelled = false;
-                  },
+                  onPressed: _handleRefresh,
                   icon: const Icon(Icons.refresh_outlined),
                 ),
                 IconButton(
@@ -1487,21 +1551,27 @@ final class _ThreadPageState extends State<ThreadPage> with WidgetsBindingObserv
                 ),
                 TextButton(
                   onPressed: () async {
+                    // Save current mode's reading position before switching.
+                    _updateCachedCursor(force: true);
+                    _flushCursorOnExit();
+
                     final oldOnlyPo = _onlyPo;
-                    setState(() {
-                      _onlyPo = !_onlyPo;
-                    });
                     _repoRef?.endThreadSession(widget.mainPostId, oldOnlyPo);
-                    await _loadPage(1,
-                        direction: _LoadDirection.refresh, forceRefresh: true);
+                    setState(() {
+                      _onlyPo = !oldOnlyPo;
+                      _cachedCursor = null;
+                      _lastCursor = null;
+                      _jumpTargetPostId = null;
+                      _jumpTargetAlignment = null;
+                      _posts.clear();
+                      _loadedMinReplyPage = null;
+                      _loadedMaxReplyPage = null;
+                      _postIdToPage.clear();
+                      _postKeysById.clear();
+                      _page = 1;
+                    });
                     _repoRef?.startThreadSession(widget.mainPostId, _onlyPo);
-                    if (_scrollController.hasClients) {
-                      _scrollController.animateTo(
-                        0,
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeOut,
-                      );
-                    }
+                    await _initWithMainCursor();
                   },
                   style: TextButton.styleFrom(
                     foregroundColor: _onlyPo

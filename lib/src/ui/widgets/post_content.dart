@@ -559,6 +559,9 @@ String _formatToSeconds(DateTime dt) {
   return '$y-$m-$d $hh:$mm:$ss';
 }
 
+/// Public wrapper to normalize post HTML-ish content into plain text.
+String normalizePostPlainText(String input) => _normalizePostText(input);
+
 String _normalizePostText(String input) {
   var s = input;
 

@@ -11,13 +11,19 @@ import 'package:xdnmb_api/xdnmb_api.dart' as api;
 import '../../app/app_state.dart';
 import '../../app/composer_submit_service.dart';
 import '../../app/cookie_controller.dart';
+import '../../app/settings_controller.dart';
 import '../../data/clipboard_image.dart';
 import '../../data/cookie_store.dart';
+import '../pages/settings/shortcut_settings_page.dart';
 import '../widgets/advanced_dice.dart';
 import '../widgets/composer_editor.dart';
 import '../widgets/image_drop_zone.dart';
 import 'composer_window_controller.dart';
 import 'image_viewer_window_helper.dart';
+
+final class _WindowSendPostIntent extends Intent {
+  const _WindowSendPostIntent();
+}
 
 final class ComposerWindowPage extends StatefulWidget {
   const ComposerWindowPage({super.key});
@@ -27,12 +33,36 @@ final class ComposerWindowPage extends StatefulWidget {
 }
 
 final class _ComposerWindowPageState extends State<ComposerWindowPage> {
+  Future<void> _submitFromWindow(BuildContext context) =>
+      _StatusBar._submitStatic(context);
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<WindowComposerController>();
+    final settings = context.watch<SettingsController>();
     final cs = Theme.of(context).colorScheme;
+    final sendShortcut = parseShortcutActivator(
+      settings.shortcuts['send'] ?? 'Control+Enter',
+    );
+    final shortcuts = <ShortcutActivator, Intent>{};
+    if (sendShortcut != null) {
+      shortcuts[sendShortcut] = const _WindowSendPostIntent();
+    }
 
-    return Scaffold(
+    return Shortcuts(
+      shortcuts: shortcuts,
+      child: Actions(
+        actions: {
+          _WindowSendPostIntent: CallbackAction<_WindowSendPostIntent>(
+            onInvoke: (_) {
+              if (!controller.posting) {
+                _submitFromWindow(context);
+              }
+              return null;
+            },
+          ),
+        },
+        child: Scaffold(
       backgroundColor: cs.surfaceContainerLowest,
       body: ImageDropZone(
         enabled: !controller.posting,
@@ -64,6 +94,8 @@ final class _ComposerWindowPageState extends State<ComposerWindowPage> {
             ),
             _StatusBar(),
           ],
+        ),
+      ),
         ),
       ),
     );
@@ -359,7 +391,9 @@ final class _StatusBar extends StatelessWidget {
     );
   }
 
-  Future<void> _submit(BuildContext context) async {
+  Future<void> _submit(BuildContext context) => _submitStatic(context);
+
+  static Future<void> _submitStatic(BuildContext context) async {
     final controller = context.read<WindowComposerController>();
     final app = context.read<AppState>();
     final cookieCtrl = context.read<CookieController>();

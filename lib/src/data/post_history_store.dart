@@ -69,11 +69,20 @@ final class PostHistoryStore {
   }
 
   Future<void> removeAt(int index) async {
-  final all = await readAll();
-  if (index < 0 || index >= all.length) return;
-  final id = all[index].id;
-  if (id == null) return;
-  await _db.deletePostHistory(id);
+    final all = await readAll();
+    if (index < 0 || index >= all.length) return;
+    final id = all[index].id;
+    if (id == null) return;
+    await _db.deletePostHistory(id);
+  }
+
+  Future<void> removeById(int id) async {
+    await _db.deletePostHistory(id);
+  }
+
+  Future<void> removeMany(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await _db.deletePostHistoryMany(ids);
   }
 
   Future<void> clear() async {
