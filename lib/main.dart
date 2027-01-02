@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -12,6 +13,7 @@ import 'src/app/cookie_controller.dart';
 import 'src/app/settings_controller.dart';
 import 'src/data/app_version.dart';
 import 'src/data/local_prefs.dart';
+import 'src/data/window_bounds_store.dart';
 import 'src/ui/app_navigator.dart';
 import 'src/ui/pages/home_page.dart';
 import 'src/ui/windows/composer_window_app.dart';
@@ -55,6 +57,26 @@ void main(List<String> args) async {
     }
     return;
   }
+
+  // Restore saved main window size/position before showing.
+  const boundsStore = WindowBoundsStore();
+  final savedBounds = await boundsStore.read();
+  final windowOptions = WindowOptions(
+    size: savedBounds != null
+        ? Size(savedBounds.width, savedBounds.height)
+        : const Size(1280, 800),
+    minimumSize: const Size(WindowBounds.minWidth, WindowBounds.minHeight),
+    title: 'WinX',
+  );
+  await windowManager.waitUntilReadyToShow(windowOptions, () async {
+    if (savedBounds != null && savedBounds.x != null && savedBounds.y != null) {
+      await windowManager.setPosition(Offset(savedBounds.x!, savedBounds.y!));
+    }
+    await windowManager.show();
+    if (savedBounds?.maximized == true) {
+      await windowManager.maximize();
+    }
+  });
 
   // Main window entry: set up handler for sub-window notifications.
   final window = await WindowController.fromCurrentEngine();
@@ -133,8 +155,92 @@ final class XdnmbClientApp extends StatelessWidget {
   }
 }
 
-final class _App extends StatelessWidget {
+final class _App extends StatefulWidget {
   const _App();
+
+  @override
+  State<_App> createState() => _AppState();
+}
+
+final class _AppState extends State<_App> with WindowListener {
+  static const _boundsStore = WindowBoundsStore();
+  Timer? _saveBoundsTimer;
+  Rect? _lastNormalBounds;
+  bool _listenerRegistered = false;
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isDesktop) {
+      windowManager.addListener(this);
+      _listenerRegistered = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _saveBoundsTimer?.cancel();
+    if (_listenerRegistered) {
+      windowManager.removeListener(this);
+      _listenerRegistered = false;
+    }
+    super.dispose();
+  }
+
+  void _scheduleSaveBounds() {
+    _saveBoundsTimer?.cancel();
+    _saveBoundsTimer = Timer(const Duration(milliseconds: 500), () {
+      // ignore: discarded_futures
+      _persistCurrentBounds();
+    });
+  }
+
+  Future<void> _persistCurrentBounds() async {
+    try {
+      final isMax = await windowManager.isMaximized();
+      if (!isMax) {
+        final rect = await windowManager.getBounds();
+        _lastNormalBounds = rect;
+        await _boundsStore.write(
+          WindowBounds(
+            width: rect.width,
+            height: rect.height,
+            x: rect.left,
+            y: rect.top,
+            maximized: false,
+          ),
+        );
+      } else {
+        final rect = _lastNormalBounds ?? await windowManager.getBounds();
+        await _boundsStore.write(
+          WindowBounds(
+            width: rect.width,
+            height: rect.height,
+            x: rect.left,
+            y: rect.top,
+            maximized: true,
+          ),
+        );
+      }
+    } catch (_) {
+      // ignore: best-effort window persistence
+    }
+  }
+
+  @override
+  void onWindowResized() => _scheduleSaveBounds();
+
+  @override
+  void onWindowMoved() => _scheduleSaveBounds();
+
+  @override
+  void onWindowMaximize() => _scheduleSaveBounds();
+
+  @override
+  void onWindowUnmaximize() => _scheduleSaveBounds();
 
   @override
   Widget build(BuildContext context) {
