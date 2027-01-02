@@ -3,17 +3,19 @@ import 'dart:io';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:xdnmb_api/xdnmb_api.dart' as api;
 
 import '../../app/app_state.dart';
+import '../../app/composer_submit_service.dart';
 import '../../app/cookie_controller.dart';
+import '../../data/clipboard_image.dart';
 import '../../data/cookie_store.dart';
-import '../../data/post_history_store.dart';
 import '../widgets/advanced_dice.dart';
 import '../widgets/composer_editor.dart';
-import '../widgets/composer_panel.dart' show computeReplyPageFromCount;
+import '../widgets/image_drop_zone.dart';
 import 'composer_window_controller.dart';
 import 'image_viewer_window_helper.dart';
 
@@ -32,26 +34,37 @@ final class _ComposerWindowPageState extends State<ComposerWindowPage> {
 
     return Scaffold(
       backgroundColor: cs.surfaceContainerLowest,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _RibbonToolbar(),
-          const Divider(height: 1),
-          if (controller.imagePath != null)
-            _ImagePreview(
-              path: controller.imagePath!,
-              onClear: controller.posting
-                  ? null
-                  : () => controller.setImagePath(null),
+      body: ImageDropZone(
+        enabled: !controller.posting,
+        onImageDropped: (path) => controller.setImagePath(path),
+        onUnsupportedDrop: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('仅支持 png/jpg/jpeg/webp/bmp/gif 图片文件'),
             ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: _PaperEditor(),
+          );
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _RibbonToolbar(),
+            const Divider(height: 1),
+            if (controller.imagePath != null)
+              _ImagePreview(
+                path: controller.imagePath!,
+                onClear: controller.posting
+                    ? null
+                    : () => controller.setImagePath(null),
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: _PaperEditor(),
+              ),
             ),
-          ),
-          _StatusBar(),
-        ],
+            _StatusBar(),
+          ],
+        ),
       ),
     );
   }
@@ -84,6 +97,16 @@ final class _RibbonToolbar extends StatelessWidget {
             icon: Icons.image_outlined,
             tooltip: '插入图片',
             onPressed: controller.posting ? null : () => _pickImage(context),
+          ),
+          _ToolButton(
+            icon: Icons.content_paste_go_outlined,
+            tooltip: '粘贴剪贴板图片',
+            onPressed: controller.posting
+                ? null
+                : () => pasteImageFromClipboard(
+                      context: context,
+                      onImagePicked: (path) => controller.setImagePath(path),
+                    ),
           ),
           _ToolButton(
             icon: controller.watermark
@@ -221,28 +244,49 @@ final class _PaperEditor extends StatelessWidget {
           if (!isReply)
             Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.3)),
           Expanded(
-            child: TextField(
-              controller: controller.contentCtrl,
-              focusNode: controller.focusNode,
-              minLines: null,
-              maxLines: null,
-              expands: true,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+            child: Focus(
+              skipTraversal: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.keyV &&
+                    HardwareKeyboard.instance.isControlPressed &&
+                    !HardwareKeyboard.instance.isShiftPressed &&
+                    !HardwareKeyboard.instance.isAltPressed &&
+                    !controller.posting) {
+                  Clipboard.hasStrings().then((hasText) {
+                    if (hasText || !context.mounted) return;
+                    pasteImageFromClipboard(
+                      context: context,
+                      silentIfEmpty: true,
+                      onImagePicked: (path) => controller.setImagePath(path),
+                    );
+                  });
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
+                controller: controller.contentCtrl,
+                focusNode: controller.focusNode,
+                minLines: null,
+                maxLines: null,
+                expands: true,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      height: 1.6,
+                      letterSpacing: 0.2,
+                    ),
+                decoration: InputDecoration(
+                  hintText: '在此输入内容...',
+                  hintStyle: TextStyle(
+                    color: cs.onSurfaceVariant.withValues(alpha: 0.4),
                     height: 1.6,
-                    letterSpacing: 0.2,
                   ),
-              decoration: InputDecoration(
-                hintText: '在此输入内容...',
-                hintStyle: TextStyle(
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.4),
-                  height: 1.6,
+                  contentPadding: const EdgeInsets.all(16),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                 ),
-                contentPadding: const EdgeInsets.all(16),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
               ),
             ),
           ),
@@ -353,121 +397,29 @@ final class _StatusBar extends StatelessWidget {
     controller.posting = true;
 
     try {
-      if (!isReply) {
-        final fid = forumId!;
-        if (controller.imagePath == null) {
-          await app.api.postNewThread(
-            forumId: fid,
-            content: content,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        } else {
-          await app.api.postNewThreadWithImage(
-            forumId: fid,
-            content: content,
-            imageFile: controller.imagePath!,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        }
-        try {
-          final last = await app.api.getLastPost(cookie: cookie);
-          if (last?.id != null) mainPostId = last!.id;
-        } catch (_) {}
-      } else {
-        final mid = mainPostId!;
-        if (controller.imagePath == null) {
-          await app.api.replyThread(
-            mainPostId: mid,
-            content: content,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        } else {
-          await app.api.replyThreadWithImage(
-            mainPostId: mid,
-            content: content,
-            imageFile: controller.imagePath!,
-            title: title,
-            watermark: controller.watermark,
-            cookie: cookie,
-          );
-        }
-      }
+      final result = await submitComposerPost(
+        app: app,
+        cookie: cookie,
+        isReply: isReply,
+        forumId: forumId,
+        mainPostId: mainPostId,
+        content: content,
+        title: title,
+        imagePath: controller.imagePath,
+        watermark: controller.watermark,
+        awaitHistory: true,
+      );
 
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('发送成功')));
-
-      // Best-effort: resolve thread head for history recording.
-      api.Thread? threadHead;
-      if (mainPostId != null) {
-        try {
-          threadHead =
-              await app.repo.getThreadPage(mainPostId, 1, forceRefresh: true);
-        } catch (_) {
-          // ignore: best-effort only
-        }
-      }
-
-      // Best-effort: resolve newly created reply post id and page.
-      int? replyPostId;
-      int? replyPage;
-      if (isReply && mainPostId != null) {
-        try {
-          final rc = threadHead?.mainPost.replyCount ?? 0;
-          final lastPage = computeReplyPageFromCount(rc);
-          replyPage = lastPage;
-          final lastThread = await app.repo
-              .getThreadPage(mainPostId, lastPage, forceRefresh: true);
-          if (lastThread.replies.isNotEmpty) {
-            replyPostId = lastThread.replies
-                .reduce((a, b) => a.id > b.id ? a : b)
-                .id;
-          }
-        } catch (_) {
-          // ignore: best-effort only
-        }
-      }
-
-      // Record post history (successful submit only).
-      try {
-        final store = PostHistoryStore();
-        await store.record(
-          PostHistoryEntry(
-            isReply: isReply,
-            forumId: forumId,
-            mainPostId: mainPostId,
-            replyPostId: replyPostId,
-            title: title,
-            content: content,
-            postedAt: DateTime.now(),
-            threadUserHash:
-                threadHead?.mainPost.userHash.trim().isEmpty == true
-                    ? null
-                    : threadHead?.mainPost.userHash.trim(),
-            threadIsAdmin: threadHead?.mainPost.isAdmin,
-            threadPostTime: threadHead?.mainPost.postTime,
-            threadReplyCount: threadHead?.mainPost.replyCount,
-            threadThumbImageUrl: threadHead?.mainPost.thumbImageUrl,
-            threadContent: threadHead?.mainPost.content,
-            replyPage: replyPage,
-          ),
-        );
-      } catch (_) {
-        // ignore: best-effort only
-      }
 
       await controller.clearDraft();
 
       // Notify main window to refresh.
       try {
         final mainWindow = WindowController.fromWindowId('0');
-        await mainWindow.invokeMethod('refresh', mainPostId?.toString());
+        await mainWindow.invokeMethod('refresh', result.mainPostId?.toString());
       } catch (_) {
         // ignore: best-effort only
       }

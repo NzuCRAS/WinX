@@ -84,6 +84,18 @@ final class ComposerController extends ChangeNotifier {
 
   bool get isReply => _args?.mode == ComposerMode.reply;
 
+  int? get draftTargetId => isReply ? _args?.mainPostId : _args?.forumId;
+
+  static int? _targetIdOf(ComposerArgs a) =>
+      a.mode == ComposerMode.reply ? a.mainPostId : a.forumId;
+
+  static bool _isSameTarget(ComposerArgs? a, ComposerArgs b) {
+    if (a == null) return false;
+    return a.mode == b.mode &&
+        a.forumId == b.forumId &&
+        a.mainPostId == b.mainPostId;
+  }
+
   String get windowTitle {
     if (_args == null) return '';
     return _args!.mode == ComposerMode.newThread
@@ -141,26 +153,82 @@ final class ComposerController extends ChangeNotifier {
   // ── Open / Close ──
 
   void openPanel(ComposerArgs args, {String? defaultCookieSlotId}) {
+    _openWithMode(
+      args,
+      mode: ComposerDisplayMode.panel,
+      defaultCookieSlotId: defaultCookieSlotId,
+    );
+  }
+
+  void openDialog(ComposerArgs args, {String? defaultCookieSlotId}) {
+    _openWithMode(
+      args,
+      mode: ComposerDisplayMode.dialog,
+      defaultCookieSlotId: defaultCookieSlotId,
+    );
+  }
+
+  void _openWithMode(
+    ComposerArgs args, {
+    required ComposerDisplayMode mode,
+    String? defaultCookieSlotId,
+  }) {
+    final prevArgs = _args;
+    final sameTarget = _isSameTarget(prevArgs, args);
+
+    if (prevArgs != null && !sameTarget) {
+      // Save previous target's draft before switching.
+      if (!_draftClearedOnSuccess && _hasDraftContent()) {
+        // ignore: discarded_futures
+        _saveDraftForArgs(prevArgs);
+      }
+      _restoringDraft = true;
+      try {
+        titleCtrl.clear();
+        contentCtrl.clear();
+        imagePath = null;
+        watermark = false;
+      } finally {
+        _restoringDraft = false;
+      }
+      _draftLoaded = false;
+      _draftClearedOnSuccess = false;
+      _draftTicket++;
+    } else if (isOpen && sameTarget) {
+      final incoming = (args.initialContent ?? '').trimRight();
+      if (incoming.isNotEmpty && !contentCtrl.text.contains(incoming)) {
+        insertText(contentCtrl.text.isEmpty || contentCtrl.text.endsWith('\n')
+            ? '$incoming\n'
+            : '\n$incoming\n');
+      }
+      _args = args;
+      displayMode = mode;
+      selectedCookieSlotId ??= defaultCookieSlotId;
+      if (mode == ComposerDisplayMode.panel) {
+        _loadPanelWidth();
+      }
+      notifyListeners();
+      return;
+    } else {
+      _draftLoaded = false;
+      _draftClearedOnSuccess = false;
+    }
+
     _args = args;
-    displayMode = ComposerDisplayMode.panel;
+    displayMode = mode;
     isOpen = true;
     selectedCookieSlotId ??= defaultCookieSlotId;
-    _loadPanelWidth();
-    _draftLoaded = false;
-    _draftClearedOnSuccess = false;
+    if (mode == ComposerDisplayMode.panel) {
+      _loadPanelWidth();
+    }
     notifyListeners();
     Future.microtask(_restoreDraftIfAny);
   }
 
-  void openDialog(ComposerArgs args, {String? defaultCookieSlotId}) {
-    _args = args;
-    displayMode = ComposerDisplayMode.dialog;
-    isOpen = true;
-    selectedCookieSlotId ??= defaultCookieSlotId;
-    _draftLoaded = false;
-    _draftClearedOnSuccess = false;
-    notifyListeners();
-    Future.microtask(_restoreDraftIfAny);
+  bool _hasDraftContent() {
+    return titleCtrl.text.trim().isNotEmpty ||
+        contentCtrl.text.isNotEmpty ||
+        (imagePath != null && imagePath!.trim().isNotEmpty);
   }
 
   void close() {
@@ -305,6 +373,21 @@ final class ComposerController extends ChangeNotifier {
     });
   }
 
+  Future<void> _saveDraftForArgs(ComposerArgs targetArgs) async {
+    final draft = ComposerDraft(
+      title: titleCtrl.text.trim().isEmpty ? null : titleCtrl.text.trim(),
+      content: contentCtrl.text,
+      watermark: watermark,
+      imagePath: imagePath,
+      selectedPostCookieSlotId: selectedCookieSlotId,
+    );
+    await _draftStore.write(
+      isReply: targetArgs.mode == ComposerMode.reply,
+      targetId: _targetIdOf(targetArgs),
+      draft: draft,
+    );
+  }
+
   Future<void> _saveDraftNow() async {
     if (_draftClearedOnSuccess) return;
 
@@ -315,7 +398,11 @@ final class ComposerController extends ChangeNotifier {
       imagePath: imagePath,
       selectedPostCookieSlotId: selectedCookieSlotId,
     );
-    await _draftStore.write(isReply: isReply, draft: draft);
+    await _draftStore.write(
+      isReply: isReply,
+      targetId: draftTargetId,
+      draft: draft,
+    );
     showDraftSaved = true;
     notifyListeners();
     Future<void>.delayed(const Duration(seconds: 2), () {
@@ -328,7 +415,10 @@ final class ComposerController extends ChangeNotifier {
     if (_draftLoaded) return;
     _draftLoaded = true;
 
-    final draft = await _draftStore.read(isReply: isReply);
+    final draft = await _draftStore.read(
+      isReply: isReply,
+      targetId: draftTargetId,
+    );
     final initial = (_args?.initialContent ?? '').trimRight();
     if (draft == null && initial.isEmpty) return;
 
@@ -379,7 +469,7 @@ final class ComposerController extends ChangeNotifier {
 
   Future<void> clearDraft() async {
     _draftClearedOnSuccess = true;
-    await _draftStore.clear(isReply: isReply);
+    await _draftStore.clear(isReply: isReply, targetId: draftTargetId);
   }
 
   // ── Panel width persistence ──

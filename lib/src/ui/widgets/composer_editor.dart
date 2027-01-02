@@ -9,6 +9,7 @@ import 'package:xdnmb_api/xdnmb_api.dart' as api;
 
 import '../../app/composer_controller.dart';
 import '../../app/cookie_controller.dart';
+import '../../data/clipboard_image.dart';
 import '../../data/cookie_store.dart';
 import 'advanced_dice.dart';
 import 'smooth_scroll.dart';
@@ -116,17 +117,42 @@ final class ComposerEditor extends StatelessWidget {
             // Content editor
             ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 200, maxHeight: 480),
-              child: TextField(
-                controller: controller.contentCtrl,
-                focusNode: controller.focusNode,
-                minLines: 8,
-                maxLines: null,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  labelText: '内容',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
+              child: Focus(
+                skipTraversal: true,
+                onKeyEvent: (_, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.keyV &&
+                      HardwareKeyboard.instance.isControlPressed &&
+                      !HardwareKeyboard.instance.isShiftPressed &&
+                      !HardwareKeyboard.instance.isAltPressed &&
+                      !controller.posting) {
+                    // Check clipboard asynchronously; keep native text paste 0ms.
+                    Clipboard.hasStrings().then((hasText) {
+                      if (hasText || !context.mounted) return;
+                      pasteImageFromClipboard(
+                        context: context,
+                        silentIfEmpty: true,
+                        onImagePicked: (path) {
+                          controller.setImagePath(path);
+                          controller.onImageChanged();
+                        },
+                      );
+                    });
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  controller: controller.contentCtrl,
+                  focusNode: controller.focusNode,
+                  minLines: 8,
+                  maxLines: null,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  decoration: const InputDecoration(
+                    labelText: '内容',
+                    border: OutlineInputBorder(),
+                    alignLabelWithHint: true,
+                  ),
                 ),
               ),
             ),
@@ -147,7 +173,20 @@ final class ComposerEditor extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: '粘贴剪贴板图片',
+                  onPressed: controller.posting
+                      ? null
+                      : () => pasteImageFromClipboard(
+                            context: context,
+                            onImagePicked: (path) {
+                              controller.setImagePath(path);
+                              controller.onImageChanged();
+                            },
+                          ),
+                  icon: const Icon(Icons.content_paste_go_outlined),
+                ),
                 IconButton(
                   tooltip: '移除图片',
                   onPressed: controller.posting || controller.imagePath == null

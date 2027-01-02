@@ -46,11 +46,18 @@ final class DraftStore {
 
   const DraftStore();
 
-  String _key(bool isReply) => isReply ? _kReply : _kNewThread;
+  String _key({required bool isReply, int? targetId}) {
+    if (targetId != null) {
+      return isReply
+          ? 'xdnmb.draft.v2.thread.$targetId'
+          : 'xdnmb.draft.v2.forum.$targetId';
+    }
+    return isReply ? _kReply : _kNewThread;
+  }
 
-  Future<ComposerDraft?> read({required bool isReply}) async {
+  Future<ComposerDraft?> read({required bool isReply, int? targetId}) async {
     final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(_key(isReply));
+    final raw = sp.getString(_key(isReply: isReply, targetId: targetId));
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
@@ -62,13 +69,20 @@ final class DraftStore {
     }
   }
 
-  Future<void> write({required bool isReply, required ComposerDraft draft}) async {
+  Future<void> write({
+    required bool isReply,
+    int? targetId,
+    required ComposerDraft draft,
+  }) async {
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(_key(isReply), jsonEncode(draft.toJson()));
+    await sp.setString(
+      _key(isReply: isReply, targetId: targetId),
+      jsonEncode(draft.toJson()),
+    );
   }
 
-  Future<void> clear({required bool isReply}) async {
+  Future<void> clear({required bool isReply, int? targetId}) async {
     final sp = await SharedPreferences.getInstance();
-    await sp.remove(_key(isReply));
+    await sp.remove(_key(isReply: isReply, targetId: targetId));
   }
 }

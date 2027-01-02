@@ -44,6 +44,8 @@ final class WindowComposerController extends ChangeNotifier {
 
   bool get isReply => _mode == _ComposerMode.reply;
 
+  int? get draftTargetId => isReply ? mainPostId : forumId;
+
   String get windowTitle {
     return _mode == _ComposerMode.newThread
         ? '发串${forumName == null ? '' : ' · $forumName'}'
@@ -133,7 +135,11 @@ final class WindowComposerController extends ChangeNotifier {
       imagePath: imagePath,
       selectedPostCookieSlotId: selectedCookieSlotId,
     );
-    await _draftStore.write(isReply: isReply, draft: draft);
+    await _draftStore.write(
+      isReply: isReply,
+      targetId: draftTargetId,
+      draft: draft,
+    );
     showDraftSaved = true;
     notifyListeners();
     Future<void>.delayed(const Duration(seconds: 2), () {
@@ -146,7 +152,10 @@ final class WindowComposerController extends ChangeNotifier {
     if (_draftLoaded) return;
     _draftLoaded = true;
 
-    final draft = await _draftStore.read(isReply: isReply);
+    final draft = await _draftStore.read(
+      isReply: isReply,
+      targetId: draftTargetId,
+    );
     final initial = (contentCtrl.text).trimRight();
     if (draft == null && initial.isEmpty) return;
 
@@ -196,7 +205,7 @@ final class WindowComposerController extends ChangeNotifier {
 
   Future<void> clearDraft() async {
     _draftClearedOnSuccess = true;
-    await _draftStore.clear(isReply: isReply);
+    await _draftStore.clear(isReply: isReply, targetId: draftTargetId);
   }
 
   void insertText(String text) {
