@@ -63,6 +63,7 @@ final class AppSettings {
   final String? lastUpdatedVersion;
   final String? lastUpdateChangelog;
   final bool updateChangelogDismissed;
+  final String? githubProxyUrl;
 
   const AppSettings({
     this.version = currentVersion,
@@ -86,6 +87,7 @@ final class AppSettings {
     this.lastUpdatedVersion,
     this.lastUpdateChangelog,
     this.updateChangelogDismissed = false,
+    this.githubProxyUrl,
   });
 
   AppSettings copyWith({
@@ -110,6 +112,7 @@ final class AppSettings {
     Object? lastUpdatedVersion = _unset,
     Object? lastUpdateChangelog = _unset,
     bool? updateChangelogDismissed,
+    Object? githubProxyUrl = _unset,
   }) =>
       AppSettings(
         version: version ?? this.version,
@@ -148,6 +151,9 @@ final class AppSettings {
             : lastUpdateChangelog as String?,
         updateChangelogDismissed:
             updateChangelogDismissed ?? this.updateChangelogDismissed,
+        githubProxyUrl: identical(githubProxyUrl, _unset)
+            ? this.githubProxyUrl
+            : githubProxyUrl as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -176,6 +182,7 @@ final class AppSettings {
         'lastUpdatedVersion': lastUpdatedVersion,
         'lastUpdateChangelog': lastUpdateChangelog,
         'updateChangelogDismissed': updateChangelogDismissed,
+        'githubProxyUrl': githubProxyUrl,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -220,6 +227,7 @@ final class AppSettings {
       lastUpdateChangelog: json['lastUpdateChangelog'] as String?,
       updateChangelogDismissed:
           json['updateChangelogDismissed'] as bool? ?? false,
+      githubProxyUrl: json['githubProxyUrl'] as String?,
     );
   }
 

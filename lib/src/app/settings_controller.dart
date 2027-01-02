@@ -48,6 +48,7 @@ final class SettingsController extends ChangeNotifier {
   String? get lastUpdatedVersion => _settings.lastUpdatedVersion;
   String? get lastUpdateChangelog => _settings.lastUpdateChangelog;
   bool get updateChangelogDismissed => _settings.updateChangelogDismissed;
+  String? get githubProxyUrl => _settings.githubProxyUrl;
 
   // Legacy aliases so existing widgets don't break immediately.
   double get contentFontSize => _settings.contentFont.fontSize;
@@ -473,6 +474,14 @@ final class SettingsController extends ChangeNotifier {
 
   Future<void> setUpdateChangelogDismissed(bool value) async {
     _settings = _settings.copyWith(updateChangelogDismissed: value);
+    await _save();
+  }
+
+  Future<void> setGithubProxyUrl(String? value) async {
+    final trimmed = value?.trim();
+    _settings = _settings.copyWith(
+      githubProxyUrl: (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+    );
     await _save();
   }
 

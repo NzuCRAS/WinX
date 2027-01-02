@@ -238,10 +238,25 @@ final class UpdateService extends ChangeNotifier {
     return isSameVersion(recordedVersion, currentVersion);
   }
 
+  /// Applies an optional GitHub download mirror/proxy prefix or template.
+  ///
+  /// - If [proxyBase] is null or blank, returns [url] unchanged.
+  /// - If [proxyBase] contains `{url}`, replaces `{url}` with [url].
+  /// - Otherwise prefixes [url] with [proxyBase] (ensuring a trailing `/`).
+  static String applyProxyUrl(String url, String? proxyBase) {
+    final base = proxyBase?.trim() ?? '';
+    if (base.isEmpty) return url;
+    if (base.contains('{url}')) {
+      return base.replaceAll('{url}', url);
+    }
+    final normalized = base.endsWith('/') ? base : '$base/';
+    return '$normalized$url';
+  }
+
   /// Download the update zip to a temp directory.
   ///
   /// Returns the path to the downloaded zip file.
-  Future<String?> downloadUpdate(UpdateInfo info) async {
+  Future<String?> downloadUpdate(UpdateInfo info, {String? proxyBase}) async {
     if (_status == UpdateStatus.downloading) return null;
     _downloadProgress = 0.0;
     _setStatus(UpdateStatus.downloading);
@@ -249,10 +264,11 @@ final class UpdateService extends ChangeNotifier {
     try {
       final tmpDir = await getTemporaryDirectory();
       final zipPath = p.join(tmpDir.path, 'WinX_update_${info.versionTag}.zip');
+      final resolvedUrl = applyProxyUrl(info.downloadUrl, proxyBase);
 
       final client = http.Client();
       try {
-        final request = http.Request('GET', Uri.parse(info.downloadUrl));
+        final request = http.Request('GET', Uri.parse(resolvedUrl));
         final response = await client.send(request);
 
         if (response.statusCode != 200) {
@@ -303,6 +319,41 @@ final class UpdateService extends ChangeNotifier {
     } catch (e) {
       _setStatus(UpdateStatus.error, message: '下载失败：$e');
       return null;
+    }
+  }
+
+  /// Validates and installs an update from a user-selected local `.zip` file.
+  ///
+  /// Copies the archive into a temporary staging file before launching the
+  /// updater so the updater's cleanup never deletes the user's original zip.
+  Future<void> installFromLocalZip(String zipPath) async {
+    final trimmed = zipPath.trim();
+    if (trimmed.isEmpty || !trimmed.toLowerCase().endsWith('.zip')) {
+      _setStatus(UpdateStatus.error, message: '请选择有效的 .zip 更新包');
+      return;
+    }
+
+    final file = File(trimmed);
+    if (!await file.exists()) {
+      _setStatus(UpdateStatus.error, message: '更新包文件不存在');
+      return;
+    }
+    final size = await file.length();
+    if (size <= 0) {
+      _setStatus(UpdateStatus.error, message: '更新包文件为空');
+      return;
+    }
+
+    try {
+      final tmpDir = await getTemporaryDirectory();
+      final stagedZipPath = p.join(
+        tmpDir.path,
+        'WinX_local_update_${DateTime.now().millisecondsSinceEpoch}.zip',
+      );
+      await file.copy(stagedZipPath);
+      await installUpdate(stagedZipPath, 'local');
+    } catch (e) {
+      _setStatus(UpdateStatus.error, message: '准备本地更新包失败：$e');
     }
   }
 

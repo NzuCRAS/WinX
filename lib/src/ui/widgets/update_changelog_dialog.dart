@@ -1,9 +1,186 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Formats an update changelog string with a consistent empty fallback.
 String formatUpdateChangelogText(String? changelog) {
   final trimmed = changelog?.trim() ?? '';
   return trimmed.isEmpty ? '（无更新说明）' : trimmed;
+}
+
+final _inlineTokenRe = RegExp(
+  r'\*\*([^*]+)\*\*|`([^`]+)`|(https?://[^\s"<>(){}\[\]]+)',
+);
+final _headingRe = RegExp(r'^(#{1,3})\s+(.*)$');
+final _bulletRe = RegExp(r'^[-*]\s+(.*)$');
+final _trailingUrlPunctRe =
+    RegExp(r'''[.,;:!?)\]}'"\s。，、；：！？）】》」』]+$''');
+
+/// Lightweight zero-dependency Markdown-to-InlineSpan converter for release
+/// changelogs. Supports headings (`#`/`##`/`###`), bullet lists (`- `/`* `),
+/// `**bold**`, `` `code` ``, and clickable `https://...` URLs.
+List<InlineSpan> buildChangelogSpans(
+  String text, {
+  required TextStyle baseStyle,
+  required ColorScheme colorScheme,
+  List<GestureRecognizer>? recognizers,
+  VoidCallback Function(Uri uri)? onLinkTapBuilder,
+}) {
+  final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final lines = normalized.split('\n');
+  final spans = <InlineSpan>[];
+
+  void addInline(String line, TextStyle lineStyle) {
+    var cursor = 0;
+    for (final m in _inlineTokenRe.allMatches(line)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(
+          text: line.substring(cursor, m.start),
+          style: lineStyle,
+        ));
+      }
+
+      final boldText = m.group(1);
+      final codeText = m.group(2);
+      final urlRaw = m.group(3);
+
+      if (boldText != null) {
+        spans.add(TextSpan(
+          text: boldText,
+          style: lineStyle.copyWith(fontWeight: FontWeight.w700),
+        ));
+      } else if (codeText != null) {
+        spans.add(TextSpan(
+          text: ' $codeText ',
+          style: lineStyle.copyWith(
+            fontFamily: 'monospace',
+            backgroundColor: colorScheme.surfaceContainerHighest,
+            fontSize: ((lineStyle.fontSize ?? 14) * 0.92).clamp(10, 999),
+          ),
+        ));
+      } else if (urlRaw != null) {
+        final cleanUrl = urlRaw.replaceAll(_trailingUrlPunctRe, '');
+        final trailing = urlRaw.substring(cleanUrl.length);
+        final uri = Uri.tryParse(cleanUrl);
+        TapGestureRecognizer? recognizer;
+        if (uri != null && recognizers != null) {
+          recognizer = TapGestureRecognizer()
+            ..onTap = onLinkTapBuilder != null
+                ? onLinkTapBuilder(uri)
+                : () {
+                    launchUrl(uri, mode: LaunchMode.externalApplication);
+                  };
+          recognizers.add(recognizer);
+        }
+        spans.add(TextSpan(
+          text: cleanUrl,
+          style: lineStyle.copyWith(
+            color: colorScheme.primary,
+            decoration: TextDecoration.underline,
+          ),
+          recognizer: recognizer,
+        ));
+        if (trailing.isNotEmpty) {
+          spans.add(TextSpan(text: trailing, style: lineStyle));
+        }
+      }
+
+      cursor = m.end;
+    }
+
+    if (cursor < line.length) {
+      spans.add(TextSpan(text: line.substring(cursor), style: lineStyle));
+    }
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    final headingMatch = _headingRe.firstMatch(line);
+    if (headingMatch != null) {
+      final level = headingMatch.group(1)!.length;
+      final content = headingMatch.group(2)!;
+      final baseSize = baseStyle.fontSize ?? 14;
+      final scale = level == 1
+          ? 1.25
+          : level == 2
+              ? 1.12
+              : 1.04;
+      addInline(
+        content,
+        baseStyle.copyWith(
+          fontWeight: FontWeight.w700,
+          fontSize: baseSize * scale,
+        ),
+      );
+    } else {
+      final bulletMatch = _bulletRe.firstMatch(line);
+      if (bulletMatch != null) {
+        spans.add(TextSpan(text: '• ', style: baseStyle));
+        addInline(bulletMatch.group(1)!, baseStyle);
+      } else {
+        addInline(line, baseStyle);
+      }
+    }
+
+    if (i < lines.length - 1) {
+      spans.add(TextSpan(text: '\n', style: baseStyle));
+    }
+  }
+
+  return spans;
+}
+
+/// Renders a changelog string using lightweight Markdown formatting with
+/// selectable text and properly disposed link gesture recognizers.
+final class ChangelogMarkdownText extends StatefulWidget {
+  final String? changelog;
+  final TextStyle? style;
+
+  const ChangelogMarkdownText({
+    super.key,
+    required this.changelog,
+    this.style,
+  });
+
+  @override
+  State<ChangelogMarkdownText> createState() => _ChangelogMarkdownTextState();
+}
+
+final class _ChangelogMarkdownTextState extends State<ChangelogMarkdownText> {
+  final List<GestureRecognizer> _recognizers = [];
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _disposeRecognizers();
+    final theme = Theme.of(context);
+    final baseStyle = (widget.style ??
+            theme.textTheme.bodyMedium?.copyWith(height: 1.5) ??
+            const TextStyle(height: 1.5))
+        .copyWith(color: widget.style?.color ?? theme.colorScheme.onSurface);
+    final formatted = formatUpdateChangelogText(widget.changelog);
+    final spans = buildChangelogSpans(
+      formatted,
+      baseStyle: baseStyle,
+      colorScheme: theme.colorScheme,
+      recognizers: _recognizers,
+    );
+    return SelectableText.rich(
+      TextSpan(style: baseStyle, children: spans),
+    );
+  }
 }
 
 /// Shows the post-update changelog dialog on startup.
@@ -16,8 +193,6 @@ Future<bool> showUpdateChangelogDialog(
   required String version,
   required String? changelog,
 }) async {
-  final formatted = formatUpdateChangelogText(changelog);
-
   final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) {
@@ -41,13 +216,7 @@ Future<bool> showUpdateChangelogDialog(
                 const SizedBox(height: 8),
                 Flexible(
                   child: SingleChildScrollView(
-                    child: SelectableText(
-                      formatted,
-                      style: Theme.of(dialogContext)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(height: 1.5),
-                    ),
+                    child: ChangelogMarkdownText(changelog: changelog),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -90,7 +259,6 @@ final class UpdateChangelogCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final formatted = formatUpdateChangelogText(changelog);
 
     return Card(
       margin: const EdgeInsets.only(top: 12),
@@ -119,13 +287,7 @@ final class UpdateChangelogCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            SelectableText(
-              formatted,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(height: 1.5),
-            ),
+            ChangelogMarkdownText(changelog: changelog),
           ],
         ),
       ),

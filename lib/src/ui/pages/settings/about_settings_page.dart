@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -64,6 +65,25 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
             trailing: _updateTrailing(),
             onTap: () => _handleCheckUpdate(context),
           ),
+          ListTile(
+            leading: const Icon(Icons.folder_zip_outlined),
+            title: const Text('从本地更新包安装'),
+            subtitle: const Text('选择已下载的 .zip 更新包离线更新'),
+            onTap: () => _handleLocalZipInstall(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.speed_outlined),
+            title: const Text('GitHub 下载加速代理（可选）'),
+            subtitle: Text(
+              (settings.githubProxyUrl == null ||
+                      settings.githubProxyUrl!.trim().isEmpty)
+                  ? '未设置（直连 GitHub）'
+                  : settings.githubProxyUrl!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: () => _handleEditProxyUrl(context),
+          ),
         ],
         ListTile(
           leading: const Icon(Icons.info_outline),
@@ -99,6 +119,7 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
               );
               if (ok == true) {
                 await settings.setAutoCheckUpdate(true);
+                await settings.setGithubProxyUrl(null);
               }
             },
             icon: const Icon(Icons.restore),
@@ -172,7 +193,7 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
                   const Text('更新内容：',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 8),
-                  Text(info.changelog.isEmpty ? '（无更新说明）' : info.changelog),
+                  ChangelogMarkdownText(changelog: info.changelog),
                   const SizedBox(height: 16),
                   Text(
                     '大小：${(info.size / 1024 / 1024).toStringAsFixed(1)} MB',
@@ -210,7 +231,10 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
     final settings = context.read<SettingsController>();
     final info = _pendingUpdate;
     if (info == null) return;
-    final zipPath = await _updateService.downloadUpdate(info);
+    final zipPath = await _updateService.downloadUpdate(
+      info,
+      proxyBase: settings.githubProxyUrl,
+    );
     if (zipPath == null) {
       if (!mounted) return;
       messenger.showSnackBar(
@@ -244,6 +268,93 @@ final class _AboutSettingsPageState extends State<AboutSettingsPage> {
         changelog: info.changelog,
       );
       await _updateService.installUpdate(zipPath, info.versionTag);
+    }
+  }
+
+  Future<void> _handleLocalZipInstall(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowMultiple: false,
+      allowedExtensions: const ['zip'],
+    );
+    final path = res?.files.single.path;
+    if (path == null || path.trim().isEmpty) return;
+    if (!mounted || !context.mounted) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从本地更新包安装'),
+        content: Text(
+          '将使用以下文件更新并重启应用：\n$path\n\n更新不会删除您的本地数据、浏览历史、设置和饼干，且不会删除原始 zip 文件。确定继续吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确定更新'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    await _updateService.installFromLocalZip(path);
+    if (!mounted) return;
+    if (_updateService.status == UpdateStatus.error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_updateService.statusMessage ?? '本地更新失败'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleEditProxyUrl(BuildContext context) async {
+    final settings = context.read<SettingsController>();
+    final ctrl = TextEditingController(text: settings.githubProxyUrl ?? '');
+    try {
+      final result = await showDialog<String?>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('GitHub 下载加速代理'),
+          content: SizedBox(
+            width: 440,
+            child: TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(
+                labelText: '代理地址（留空则直连 GitHub）',
+                hintText: '例如：https://gh-proxy.com/',
+                helperText: '仅用于加速 Release 更新包下载，支持 {url} 占位符',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: const Text('清除'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, null),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+      if (result == null) return;
+      await settings.setGithubProxyUrl(result);
+    } finally {
+      ctrl.dispose();
     }
   }
 }
